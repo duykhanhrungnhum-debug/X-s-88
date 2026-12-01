@@ -112,6 +112,7 @@ jobs:
           TARGET_DATE: ${{ inputs.date }}
         run: |
           set -euo pipefail
+          echo "Collector execution started at UTC $(date -u +%FT%TZ)"
           if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then
             echo "Required repository secrets SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are not configured."
             exit 1
