@@ -110,34 +110,20 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           TARGET_DATE: ${{ inputs.date }}
-          BACKFILL_DATES: "2026-11-16 2026-11-17 2026-11-18 2026-11-19 2026-11-20 2026-11-21 2026-11-22 2026-11-23 2026-11-24 2026-11-25 2026-11-26 2026-11-27 2026-11-28 2026-11-29"
         run: |
           set -euo pipefail
           if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then
             echo "Required repository secrets SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are not configured."
             exit 1
           fi
-          if [ -n "$BACKFILL_DATES" ]; then
-            first=1
-            for draw_date in $BACKFILL_DATES; do
-              echo "Backfilling date $draw_date"
-              for region in mien-bac mien-trung mien-nam; do
-                if [ "$first" -eq 0 ]; then sleep 5; fi
-                first=0
-                echo "Collecting $region for $draw_date"
-                python -m scraper.collect_live --region "$region" --date "$draw_date"
-              done
-            done
-          else
-            first=1
-            for region in mien-bac mien-trung mien-nam; do
-              if [ "$first" -eq 0 ]; then sleep 5; fi
-              first=0
-              echo "Collecting $region"
-              if [ -n "$TARGET_DATE" ]; then
-                python -m scraper.collect_live --region "$region" --date "$TARGET_DATE"
-              else
-                python -m scraper.collect_live --region "$region"
-              fi
-            done
-          fi
+          first=1
+          for region in mien-bac mien-trung mien-nam; do
+            if [ "$first" -eq 0 ]; then sleep 5; fi
+            first=0
+            echo "Collecting $region"
+            if [ -n "$TARGET_DATE" ]; then
+              python -m scraper.collect_live --region "$region" --date "$TARGET_DATE"
+            else
+              python -m scraper.collect_live --region "$region"
+            fi
+          done
