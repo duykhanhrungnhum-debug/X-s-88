@@ -18,7 +18,7 @@ on:
     # 16:07-21:57 Vietnam time (UTC+7). Offset from the top of the hour
     # to reduce GitHub Actions schedule congestion/dropped runs.
     # Manual dispatch remains available for backfills or exceptional delays.
-    - cron: "7,17,27,37,47,57 9-14 * * *"
+    - cron: "7-57/10 9-14 * * *"
 
 permissions:
   contents: read
