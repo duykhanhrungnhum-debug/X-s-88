@@ -15,10 +15,9 @@ on:
         default: ""
         type: string
   schedule:
-    # 16:07-21:57 Vietnam time (UTC+7). Offset from the top of the hour
-    # to reduce GitHub Actions schedule congestion/dropped runs.
+    # 16:00-21:50 Vietnam time (UTC+7), every 10 minutes.
     # Manual dispatch remains available for backfills or exceptional delays.
-    - cron: "7-57/10 9-14 * * *"
+    - cron: "0,10,20,30,40,50 9-14 * * *"
 
 permissions:
   contents: read
