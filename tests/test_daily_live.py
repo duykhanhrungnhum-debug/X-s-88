@@ -1,75 +1,120 @@
-from datetime import date, time
+from datetime import date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
-from scraper.daily_live import REGION_WINDOWS, run_day
-from scraper.live_window import WindowSummary
+from scraper.daily_live import REGIONS, run_day
+
+VN = ZoneInfo("Asia/Ho_Chi_Minh")
 
 
-def test_run_day_polls_regions_in_draw_order_with_short_interval():
+class FakeClock:
+    def __init__(self, value):
+        self.value = value
+        self.sleeps = []
+
+    def now(self):
+        return self.value
+
+    def sleep(self, seconds):
+        self.sleeps.append(seconds)
+        self.value += timedelta(seconds=seconds)
+
+
+def test_run_day_cycles_all_regions_in_order_until_session_end():
+    clock = FakeClock(datetime(2026, 12, 4, 16, 0, tzinfo=VN))
     calls = []
     target = date(2026, 12, 4)
 
-    def runner(**kwargs):
-        calls.append(kwargs)
-        return WindowSummary(
-            region=kwargs["region"],
-            draw_date=target,
-            attempts=3,
-            published_draws=1,
-            not_ready=2,
-            errors=0,
-        )
+    def collect(region, draw_date):
+        calls.append((region, draw_date, clock.now()))
+        return [f"{region}-draw"]
 
-    summaries = run_day(
-        poll_seconds=10,
+    summary = run_day(
+        poll_seconds=30,
         target_date=target,
-        window_runner=runner,
+        start_time=time(16, 0),
+        end_time=time(16, 1),
+        now_fn=clock.now,
+        sleep_fn=clock.sleep,
+        collect_fn=collect,
         log_fn=lambda _: None,
     )
 
-    assert [call["region"] for call in calls] == [
-        "mien-nam",
-        "mien-trung",
-        "mien-bac",
-    ]
-    assert [(call["start"], call["end"]) for call in calls] == list(
-        (region, start, end)[1:] for region, start, end in REGION_WINDOWS
-    )
-    assert all(call["poll_seconds"] == 10 for call in calls)
-    assert all(call["target_date"] == target for call in calls)
-    assert len(summaries) == 3
-    assert sum(item.attempts for item in summaries) == 9
+    assert [item[0] for item in calls] == list(REGIONS) * 3
+    assert all(item[1] == target for item in calls)
+    assert [item.attempts for item in summary.regions] == [3, 3, 3]
+    assert [item.published_draws for item in summary.regions] == [1, 1, 1]
+    assert clock.value == datetime(2026, 12, 4, 16, 1, tzinfo=VN)
 
 
-def test_run_day_continues_to_later_regions_after_one_region_fails():
+def test_run_day_keeps_monitoring_other_regions_after_one_fetch_fails():
+    clock = FakeClock(datetime(2026, 12, 4, 16, 0, tzinfo=VN))
     calls = []
 
-    def runner(**kwargs):
-        calls.append(kwargs["region"])
-        if kwargs["region"] == "mien-nam":
-            raise RuntimeError("temporary source failure")
-        return WindowSummary(
-            region=kwargs["region"],
-            draw_date=date(2026, 12, 4),
-            attempts=1,
-            published_draws=0,
-            not_ready=1,
-            errors=0,
-        )
+    def collect(region, draw_date):
+        calls.append(region)
+        if region == "mien-nam":
+            raise RuntimeError("temporary source error")
+        return [f"{region}-draw"]
 
-    summaries = run_day(
-        poll_seconds=10,
+    summary = run_day(
+        poll_seconds=60,
         target_date=date(2026, 12, 4),
-        window_runner=runner,
+        start_time=time(16, 0),
+        end_time=time(16, 0, 1),
+        now_fn=clock.now,
+        sleep_fn=clock.sleep,
+        collect_fn=collect,
         log_fn=lambda _: None,
     )
 
-    assert calls == ["mien-nam", "mien-trung", "mien-bac"]
-    assert [item.region for item in summaries] == ["mien-trung", "mien-bac"]
+    assert calls == list(REGIONS) * 2
+    by_region = {item.region: item for item in summary.regions}
+    assert by_region["mien-nam"].errors == 2
+    assert by_region["mien-trung"].published_draws == 1
+    assert by_region["mien-bac"].published_draws == 1
+
+
+def test_run_day_waits_until_1600_before_first_fetch():
+    clock = FakeClock(datetime(2026, 12, 4, 15, 59, tzinfo=VN))
+    calls = []
+
+    def collect(region, draw_date):
+        calls.append((region, clock.now()))
+        return []
+
+    run_day(
+        poll_seconds=60,
+        target_date=date(2026, 12, 4),
+        start_time=time(16, 0),
+        end_time=time(16, 0, 1),
+        now_fn=clock.now,
+        sleep_fn=clock.sleep,
+        collect_fn=collect,
+        log_fn=lambda _: None,
+    )
+
+    assert clock.sleeps[0] == 60
+    assert calls[0][1] == datetime(2026, 12, 4, 16, 0, tzinfo=VN)
+
+
+def test_run_day_skips_expired_session_without_fetching():
+    clock = FakeClock(datetime(2026, 12, 4, 21, 1, tzinfo=VN))
+    calls = []
+
+    summary = run_day(
+        now_fn=clock.now,
+        sleep_fn=clock.sleep,
+        collect_fn=lambda region, day: calls.append(region) or [],
+        log_fn=lambda _: None,
+    )
+
+    assert calls == []
+    assert [item.attempts for item in summary.regions] == [0, 0, 0]
 
 
 def test_run_day_rejects_invalid_poll_interval():
     try:
-        run_day(poll_seconds=0, window_runner=lambda **_: None)
+        run_day(poll_seconds=0, collect_fn=lambda region, day: [])
     except ValueError as exc:
         assert "at least 1" in str(exc)
     else:
