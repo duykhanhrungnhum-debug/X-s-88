@@ -4,10 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       region:
-        description: "Region to collect"
+        description: "Region to collect, or all regions in draw order"
         required: true
+        default: "all"
         type: choice
         options:
+          - all
           - mien-nam
           - mien-trung
           - mien-bac
@@ -17,30 +19,29 @@ on:
         default: ""
         type: string
   schedule:
-    # Vietnam time (UTC+7). Separate start triggers leave GitHub time to queue
-    # the job before each draw window; each job polls one region only.
-    - cron: "10 9 * * *"   # South: 16:15-16:45
-    - cron: "10 10 * * *"  # Central: 17:15-17:45
-    - cron: "10 11 * * *"  # North: 18:15-18:45
+    # 16:10 Vietnam time (UTC+7). One runner owns the complete live session
+    # so no region is missed between separate scheduled workflow starts.
+    - cron: "10 9 * * *"
 
 permissions:
   contents: read
 
 concurrency:
-  group: xoso88-live-${{ github.event.schedule || inputs.region || github.run_id }}
+  group: xoso88-live-collector-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  south:
-    if: ${{ (github.event_name == 'schedule' && github.event.schedule == '10 9 * * *') || (github.event_name == 'workflow_dispatch' && inputs.region == 'mien-nam') }}
+  collect:
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt
+
       - name: Validate Supabase connection
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -60,117 +61,33 @@ jobs:
           assert parsed.path.rstrip("/") in ("", "/rest/v1")
           response = requests.get(
               f"https://{parsed.netloc}/rest/v1/source_fetches?select=id&limit=1",
-              headers={"apikey": key, "Authorization": "Bearer " + key},
+              headers={"apikey": key, "Accept": "application/json"},
               timeout=15,
           )
           print(f"Supabase REST probe HTTP status={response.status_code}")
           response.raise_for_status()
           PY
-      - name: Poll South only during 16:15-16:45 Vietnam time
+
+      - name: Poll every published result during the live draw windows
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          REGION: ${{ inputs.region || 'all' }}
           TARGET_DATE: ${{ inputs.date }}
         run: |
           set -euo pipefail
-          if [ -n "$TARGET_DATE" ]; then
-            python -m scraper.live_window --region mien-nam --start 16:15 --end 16:45 --poll-seconds 30 --date "$TARGET_DATE"
-          else
-            python -m scraper.live_window --region mien-nam --start 16:15 --end 16:45 --poll-seconds 30
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ] || [ "$REGION" = "all" ]; then
+            python -m scraper.daily_live --poll-seconds 10 ${TARGET_DATE:+--date "$TARGET_DATE"}
+            exit 0
           fi
 
-  central:
-    if: ${{ (github.event_name == 'schedule' && github.event.schedule == '10 10 * * *') || (github.event_name == 'workflow_dispatch' && inputs.region == 'mien-trung') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: pip install -r requirements.txt
-      - name: Validate Supabase connection
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-        run: |
-          set -euo pipefail
-          python - <<'PY'
-          import os
-          import requests
-          from urllib.parse import urlsplit
+          case "$REGION" in
+            mien-nam) START="16:15"; END="17:00" ;;
+            mien-trung) START="17:15"; END="18:00" ;;
+            mien-bac) START="18:15"; END="19:00" ;;
+            *) echo "Unsupported region: $REGION" >&2; exit 2 ;;
+          esac
 
-          key = os.environ["SUPABASE_SERVICE_ROLE_KEY"].strip()
-          raw = os.environ["SUPABASE_URL"].strip()
-          parsed = urlsplit(raw)
-          assert key, "SUPABASE_SERVICE_ROLE_KEY is empty"
-          assert parsed.scheme == "https" and parsed.netloc == "mwdlwvychuolybbfvyem.supabase.co"
-          assert parsed.path.rstrip("/") in ("", "/rest/v1")
-          response = requests.get(
-              f"https://{parsed.netloc}/rest/v1/source_fetches?select=id&limit=1",
-              headers={"apikey": key, "Authorization": "Bearer " + key},
-              timeout=15,
-          )
-          print(f"Supabase REST probe HTTP status={response.status_code}")
-          response.raise_for_status()
-          PY
-      - name: Poll Central only during 17:15-17:45 Vietnam time
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          TARGET_DATE: ${{ inputs.date }}
-        run: |
-          set -euo pipefail
           if [ -n "$TARGET_DATE" ]; then
-            python -m scraper.live_window --region mien-trung --start 17:15 --end 17:45 --poll-seconds 30 --date "$TARGET_DATE"
+            python -m scraper.live_window --region "$REGION" --start "$START" --end "$END" --poll-seconds 10 --date "$TARGET_DATE"
           else
-            python -m scraper.live_window --region mien-trung --start 17:15 --end 17:45 --poll-seconds 30
-          fi
-
-  north:
-    if: ${{ (github.event_name == 'schedule' && github.event.schedule == '10 11 * * *') || (github.event_name == 'workflow_dispatch' && inputs.region == 'mien-bac') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: pip install -r requirements.txt
-      - name: Validate Supabase connection
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-        run: |
-          set -euo pipefail
-          python - <<'PY'
-          import os
-          import requests
-          from urllib.parse import urlsplit
-
-          key = os.environ["SUPABASE_SERVICE_ROLE_KEY"].strip()
-          raw = os.environ["SUPABASE_URL"].strip()
-          parsed = urlsplit(raw)
-          assert key, "SUPABASE_SERVICE_ROLE_KEY is empty"
-          assert parsed.scheme == "https" and parsed.netloc == "mwdlwvychuolybbfvyem.supabase.co"
-          assert parsed.path.rstrip("/") in ("", "/rest/v1")
-          response = requests.get(
-              f"https://{parsed.netloc}/rest/v1/source_fetches?select=id&limit=1",
-              headers={"apikey": key, "Authorization": "Bearer " + key},
-              timeout=15,
-          )
-          print(f"Supabase REST probe HTTP status={response.status_code}")
-          response.raise_for_status()
-          PY
-      - name: Poll North only during 18:15-18:45 Vietnam time
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          TARGET_DATE: ${{ inputs.date }}
-        run: |
-          set -euo pipefail
-          if [ -n "$TARGET_DATE" ]; then
-            python -m scraper.live_window --region mien-bac --start 18:15 --end 18:45 --poll-seconds 30 --date "$TARGET_DATE"
-          else
-            python -m scraper.live_window --region mien-bac --start 18:15 --end 18:45 --poll-seconds 30
+            python -m scraper.live_window --region "$REGION" --start "$START" --end "$END" --poll-seconds 10
           fi
