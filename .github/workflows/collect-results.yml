@@ -1,6 +1,10 @@
 name: Collect Xoso88 results
 
 on:
+  push:
+    # A workflow change also performs one ordered catch-up collection for today.
+    paths:
+      - ".github/workflows/collect-results.yml"
   workflow_dispatch:
     inputs:
       region:
@@ -32,7 +36,7 @@ concurrency:
 
 jobs:
   collect:
-    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    if: ${{ github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
@@ -74,8 +78,25 @@ jobs:
           TARGET_DATE: ${{ inputs.date }}
         run: |
           set -euo pipefail
+
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            failed=0
+            for region in mien-nam mien-trung mien-bac; do
+              echo "CATCH_UP_START region=$region"
+              if ! python -m scraper.collect_live --region "$region"; then
+                echo "CATCH_UP_FAILED region=$region" >&2
+                failed=1
+              fi
+            done
+            exit "$failed"
+          fi
+
           if [ "$GITHUB_EVENT_NAME" = "schedule" ] || [ "$REGION" = "all" ]; then
-            python -m scraper.daily_live --poll-seconds 10 ${TARGET_DATE:+--date "$TARGET_DATE"}
+            if [ -n "$TARGET_DATE" ]; then
+              python -m scraper.daily_live --poll-seconds 10 --date "$TARGET_DATE"
+            else
+              python -m scraper.daily_live --poll-seconds 10
+            fi
             exit 0
           fi
 
