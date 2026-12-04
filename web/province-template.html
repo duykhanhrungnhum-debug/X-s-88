@@ -105,7 +105,9 @@ function choose(draws,date){
     document.title='Kết quả xổ số '+PROVINCE_NAME+' ngày '+fmtDate(selected.draw_date)+' — Xoso88';
   }
 }
-async function init(){
+let followLatest = !requestedDate();
+
+async function refreshLatest(){
   try{
     const qs=new URLSearchParams({
       select:'id,draw_date,source_url,published_at,province:lottery_provinces!inner(code,name,region),results:lottery_results(prize_code,prize_name,numbers,display_order)',
@@ -119,15 +121,16 @@ async function init(){
     if(!res.ok)throw new Error('HTTP '+res.status);
     const draws=await res.json();
     datesEl.innerHTML=draws.map(d=>'<button type="button" data-date="'+esc(d.draw_date)+'">'+fmtDate(d.draw_date)+'</button>').join('');
-    datesEl.querySelectorAll('button').forEach(b=>b.onclick=()=>choose(draws,b.dataset.date));
-    choose(draws,requestedDate());
-    statusEl.textContent=draws.length?'Có '+draws.length+' kỳ gần nhất đã xác thực':'Chưa có kỳ quay đã xác thực';
+    datesEl.querySelectorAll('button').forEach(b=>b.onclick=()=>{followLatest=false;choose(draws,b.dataset.date)});
+    choose(draws,followLatest?'':requestedDate());
+    statusEl.textContent=(draws.length?'Có '+draws.length+' kỳ gần nhất đã xác thực':'Chưa có kỳ quay đã xác thực')+' • đồng bộ '+new Date().toLocaleTimeString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'});
   }catch(e){
     resultEl.innerHTML='<div class="empty"><strong>Chưa kết nối được dữ liệu</strong>API chưa trả kết quả. Không hiển thị số giả.</div>';
     statusEl.textContent='Lỗi kết nối API';
   }
 }
-init();
+refreshLatest();
+setInterval(()=>{if(followLatest)refreshLatest()},15000);
 </script>
 </body>
 </html>
