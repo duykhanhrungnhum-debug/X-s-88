@@ -74,6 +74,8 @@ jobs:
 
       - name: Poll every published result during the live draw windows
         env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           REGION: ${{ inputs.region || 'all' }}
           TARGET_DATE: ${{ inputs.date }}
         run: |
