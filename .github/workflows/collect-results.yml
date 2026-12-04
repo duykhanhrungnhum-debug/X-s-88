@@ -1,75 +1,47 @@
 name: Collect Xoso88 results
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'scraper/**'
-      - 'requirements.txt'
-      - '.github/workflows/collect-results.yml'
   workflow_dispatch:
     inputs:
+      region:
+        description: "Region to collect"
+        required: true
+        type: choice
+        options:
+          - mien-nam
+          - mien-trung
+          - mien-bac
       date:
-        description: "Draw date (YYYY-MM-DD); leave empty for today"
+        description: "Draw date YYYY-MM-DD; leave empty for today"
         required: false
         default: ""
         type: string
   schedule:
-    # 16:03-21:53 Vietnam time (UTC+7), every 10 minutes.
-    # Offset from minute 00 to reduce GitHub Actions schedule congestion/dropped runs.
-    # Manual dispatch remains available for backfills or exceptional delays.
-    - cron: "3-53/10 9-14 * * *"
+    # Vietnam time (UTC+7). Separate start triggers leave GitHub time to queue
+    # the job before each draw window; each job polls one region only.
+    - cron: "10 9 * * *"   # South: 16:15-16:35
+    - cron: "10 10 * * *"  # Central: 17:15-17:35
+    - cron: "10 11 * * *"  # North: 18:15-18:35
 
 permissions:
   contents: read
 
 concurrency:
-  group: xoso88-collector
+  group: xoso88-live-${{ github.event.schedule || inputs.region || github.run_id }}
   cancel-in-progress: false
 
 jobs:
-  collect:
+  south:
+    if: ${{ (github.event_name == 'schedule' && github.event.schedule == '10 9 * * *') || (github.event_name == 'workflow_dispatch' && inputs.region == 'mien-nam') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt
-      - name: Diagnose Supabase credential
-        env:
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-        run: |
-          set -euo pipefail
-          python - <<'PY'
-          import base64
-          import json
-          import os
-
-          key = os.environ["SUPABASE_SERVICE_ROLE_KEY"].strip()
-          if not key:
-              raise SystemExit("SUPABASE_SERVICE_ROLE_KEY is empty")
-
-          parts = key.split(".")
-          if len(parts) == 3 and parts[0].startswith("eyJ"):
-              try:
-                  payload = parts[1] + "=" * (-len(parts[1]) % 4)
-                  claims = json.loads(base64.urlsafe_b64decode(payload).decode("utf-8"))
-              except Exception as exc:
-                  raise SystemExit(f"Supabase credential looks like a JWT but payload decoding failed: {type(exc).__name__}")
-              role = claims.get("role")
-              issuer = claims.get("iss")
-              print(f"Supabase credential format=legacy-jwt role={role!r} issuer={issuer!r}")
-              if role != "service_role":
-                  raise SystemExit("SUPABASE_SERVICE_ROLE_KEY is not a legacy service_role JWT")
-          elif key.startswith("sb_secret_"):
-              print("Supabase credential format=modern-secret-key")
-          elif key.startswith("sb_publishable_"):
-              raise SystemExit("SUPABASE_SERVICE_ROLE_KEY contains a publishable key, not a server-side secret")
-          else:
-              raise SystemExit("SUPABASE_SERVICE_ROLE_KEY has an unknown key format")
-          PY
-      - name: Validate Supabase REST endpoint
+      - name: Validate Supabase connection
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
@@ -77,54 +49,128 @@ jobs:
           set -euo pipefail
           python - <<'PY'
           import os
-          from urllib.parse import urlsplit
           import requests
+          from urllib.parse import urlsplit
 
+          key = os.environ["SUPABASE_SERVICE_ROLE_KEY"].strip()
           raw = os.environ["SUPABASE_URL"].strip()
           parsed = urlsplit(raw)
-          path = parsed.path.rstrip("/")
-          print(f"Supabase scheme={parsed.scheme!r} host={parsed.netloc!r} path={parsed.path!r}")
-          assert parsed.scheme == "https", "SUPABASE_URL must use https"
-          assert parsed.netloc == "mwdlwvychuolybbfvyem.supabase.co", "SUPABASE_URL host is unexpected"
-          assert path in ("", "/rest/v1"), "SUPABASE_URL must be project URL, optionally ending /rest/v1"
-          assert not parsed.query and not parsed.fragment, "SUPABASE_URL must not contain query or fragment"
-          base = f"{parsed.scheme}://{parsed.netloc}"
-          endpoint = base + "/rest/v1/source_fetches?select=id&limit=1"
+          assert key, "SUPABASE_SERVICE_ROLE_KEY is empty"
+          assert parsed.scheme == "https" and parsed.netloc == "mwdlwvychuolybbfvyem.supabase.co"
+          assert parsed.path.rstrip("/") in ("", "/rest/v1")
           response = requests.get(
-              endpoint,
-              headers={
-                  "apikey": os.environ["SUPABASE_SERVICE_ROLE_KEY"],
-                  "Authorization": "Bearer " + os.environ["SUPABASE_SERVICE_ROLE_KEY"],
-                  "Accept": "application/json",
-              },
+              f"https://{parsed.netloc}/rest/v1/source_fetches?select=id&limit=1",
+              headers={"apikey": key, "Authorization": "Bearer " + key},
               timeout=15,
           )
           print(f"Supabase REST probe HTTP status={response.status_code}")
-          if response.status_code >= 400:
-              print("Supabase REST probe failed; response body is intentionally omitted to avoid leaking data.")
-              raise SystemExit(1)
-          print("Supabase REST probe succeeded.")
+          response.raise_for_status()
           PY
-      - name: Collect regions sequentially
+      - name: Poll South only during 16:15-16:35 Vietnam time
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           TARGET_DATE: ${{ inputs.date }}
         run: |
           set -euo pipefail
-          echo "Collector execution started at UTC $(date -u +%FT%TZ)"
-          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then
-            echo "Required repository secrets SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are not configured."
-            exit 1
+          if [ -n "$TARGET_DATE" ]; then
+            python -m scraper.live_window --region mien-nam --start 16:15 --end 16:35 --poll-seconds 60 --date "$TARGET_DATE"
+          else
+            python -m scraper.live_window --region mien-nam --start 16:15 --end 16:35 --poll-seconds 60
           fi
-          first=1
-          for region in mien-bac mien-trung mien-nam; do
-            if [ "$first" -eq 0 ]; then sleep 5; fi
-            first=0
-            echo "Collecting $region"
-            if [ -n "$TARGET_DATE" ]; then
-              python -m scraper.collect_live --region "$region" --date "$TARGET_DATE"
-            else
-              python -m scraper.collect_live --region "$region"
-            fi
-          done
+
+  central:
+    if: ${{ (github.event_name == 'schedule' && github.event.schedule == '10 10 * * *') || (github.event_name == 'workflow_dispatch' && inputs.region == 'mien-trung') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Validate Supabase connection
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os
+          import requests
+          from urllib.parse import urlsplit
+
+          key = os.environ["SUPABASE_SERVICE_ROLE_KEY"].strip()
+          raw = os.environ["SUPABASE_URL"].strip()
+          parsed = urlsplit(raw)
+          assert key, "SUPABASE_SERVICE_ROLE_KEY is empty"
+          assert parsed.scheme == "https" and parsed.netloc == "mwdlwvychuolybbfvyem.supabase.co"
+          assert parsed.path.rstrip("/") in ("", "/rest/v1")
+          response = requests.get(
+              f"https://{parsed.netloc}/rest/v1/source_fetches?select=id&limit=1",
+              headers={"apikey": key, "Authorization": "Bearer " + key},
+              timeout=15,
+          )
+          print(f"Supabase REST probe HTTP status={response.status_code}")
+          response.raise_for_status()
+          PY
+      - name: Poll Central only during 17:15-17:35 Vietnam time
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          TARGET_DATE: ${{ inputs.date }}
+        run: |
+          set -euo pipefail
+          if [ -n "$TARGET_DATE" ]; then
+            python -m scraper.live_window --region mien-trung --start 17:15 --end 17:35 --poll-seconds 60 --date "$TARGET_DATE"
+          else
+            python -m scraper.live_window --region mien-trung --start 17:15 --end 17:35 --poll-seconds 60
+          fi
+
+  north:
+    if: ${{ (github.event_name == 'schedule' && github.event.schedule == '10 11 * * *') || (github.event_name == 'workflow_dispatch' && inputs.region == 'mien-bac') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Validate Supabase connection
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os
+          import requests
+          from urllib.parse import urlsplit
+
+          key = os.environ["SUPABASE_SERVICE_ROLE_KEY"].strip()
+          raw = os.environ["SUPABASE_URL"].strip()
+          parsed = urlsplit(raw)
+          assert key, "SUPABASE_SERVICE_ROLE_KEY is empty"
+          assert parsed.scheme == "https" and parsed.netloc == "mwdlwvychuolybbfvyem.supabase.co"
+          assert parsed.path.rstrip("/") in ("", "/rest/v1")
+          response = requests.get(
+              f"https://{parsed.netloc}/rest/v1/source_fetches?select=id&limit=1",
+              headers={"apikey": key, "Authorization": "Bearer " + key},
+              timeout=15,
+          )
+          print(f"Supabase REST probe HTTP status={response.status_code}")
+          response.raise_for_status()
+          PY
+      - name: Poll North only during 18:15-18:35 Vietnam time
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          TARGET_DATE: ${{ inputs.date }}
+        run: |
+          set -euo pipefail
+          if [ -n "$TARGET_DATE" ]; then
+            python -m scraper.live_window --region mien-bac --start 18:15 --end 18:35 --poll-seconds 60 --date "$TARGET_DATE"
+          else
+            python -m scraper.live_window --region mien-bac --start 18:15 --end 18:35 --poll-seconds 60
+          fi
