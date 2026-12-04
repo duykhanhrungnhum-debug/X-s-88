@@ -103,6 +103,9 @@ const SITE_URL='https://duykhanhrungnhum-debug.github.io/X-s-88/';
 const regionNames={south:'Miền Nam',central:'Miền Trung',north:'Miền Bắc'};
 const prizeOrder=['Giải tám','Giải bảy','Giải sáu','Giải năm','Giải tư','Giải ba','Giải nhì','Giải nhất','Giải Đặc Biệt'];
 let region='south';
+let followToday=true;
+let pageReady=false;
+let hasLoadedResults=false;
 const dateEl=document.getElementById('date');
 const resultsEl=document.getElementById('results');
 const statusEl=document.getElementById('status');
@@ -221,7 +224,7 @@ async function loadRecentDates(){
     const rows=await res.json();
     const dates=[...new Set(rows.map(x=>x.draw_date).filter(validDate))].slice(0,10);
     holder.innerHTML=dates.map(d=>'<button type="button" data-history-date="'+esc(d)+'" class="'+(d===dateEl.value?'active':'')+'">'+fmtDate(d)+'</button>').join('');
-    holder.querySelectorAll('[data-history-date]').forEach(b=>b.onclick=()=>setDateValue(b.dataset.historyDate));
+    holder.querySelectorAll('[data-history-date]').forEach(b=>b.onclick=()=>{followToday=false;setDateValue(b.dataset.historyDate)});
   }catch(e){holder.innerHTML=''}
 }
 async function refresh(){
@@ -229,7 +232,7 @@ async function refresh(){
   statusEl.textContent='Đang đồng bộ…';
   document.getElementById('pageTitle').textContent='KẾT QUẢ XỔ SỐ '+regionNames[region].toUpperCase();
   document.getElementById('dateTitle').textContent=fmtWeekday(selected)+', '+fmtDate(selected)+' • dữ liệu đã xác thực';
-  resultsEl.innerHTML='<div class="empty"><strong>Đang tải…</strong>Đang kiểm tra dữ liệu của ngày đã chọn.</div>';
+  if(!hasLoadedResults)resultsEl.innerHTML='<div class="empty"><strong>Đang tải…</strong>Đang kiểm tra dữ liệu của ngày đã chọn.</div>';
   updateUrl();syncSeo();updateDateControls();
   try{
     const qs=new URLSearchParams({
@@ -244,11 +247,12 @@ async function refresh(){
     if(!res.ok)throw new Error('HTTP '+res.status+' '+await res.text());
     const draws=await res.json();
     resultsEl.innerHTML=renderResults(draws);
-    statusEl.textContent='Cập nhật '+new Date().toLocaleTimeString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'});
+    hasLoadedResults=true;
+    statusEl.textContent='Cập nhật '+new Date().toLocaleTimeString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})+' • tự đồng bộ 15 giây';
     await loadRecentDates();
   }catch(e){
-    resultsEl.innerHTML='<div class="empty"><strong>Chưa kết nối được dữ liệu</strong>API chưa trả kết quả. Không hiển thị số giả.</div>';
-    statusEl.textContent='Lỗi kết nối API';
+    if(!hasLoadedResults)resultsEl.innerHTML='<div class="empty"><strong>Chưa kết nối được dữ liệu</strong>API chưa trả kết quả. Không hiển thị số giả.</div>';
+    statusEl.textContent=hasLoadedResults?'Lỗi đồng bộ; đang giữ dữ liệu đã tải':'Lỗi kết nối API';
   }
 }
 async function init(){
@@ -257,26 +261,30 @@ async function init(){
   if(Object.prototype.hasOwnProperty.call(regionNames,requestedRegion))region=requestedRegion;
   setActiveRegion();
   const requestedDate=params.get('date');
-  let start=validDate(requestedDate)?requestedDate:'';
-  if(!start)start=await latestDateForRegion(region);
-  if(!start)start=vnTodayISO();
+  followToday=!validDate(requestedDate);
+  const start=followToday?vnTodayISO():requestedDate;
   setDateValue(start,false);
   await refresh();
+  pageReady=true;
 }
 document.querySelectorAll('[data-region]').forEach(b=>b.addEventListener('click',async()=>{
   region=b.dataset.region;
   setActiveRegion();
-  const latest=await latestDateForRegion(region);
-  if(latest)dateEl.value=latest;
+  if(followToday)dateEl.value=vnTodayISO();
   updateUrl();syncSeo();
   await refresh();
 }));
-document.getElementById('prev').onclick=()=>shift(-1);
-document.getElementById('next').onclick=()=>shift(1);
-document.getElementById('today').onclick=()=>setDateValue(vnTodayISO());
-dateEl.addEventListener('change',()=>setDateValue(dateEl.value));
+document.getElementById('prev').onclick=()=>{followToday=false;shift(-1)};
+document.getElementById('next').onclick=()=>{followToday=false;shift(1)};
+document.getElementById('today').onclick=()=>{followToday=true;setDateValue(vnTodayISO())};
+dateEl.addEventListener('change',()=>{followToday=false;setDateValue(dateEl.value)});
 init();
-setInterval(refresh,30000);
+setInterval(()=>{
+  if(!pageReady)return;
+  const today=vnTodayISO();
+  if(followToday&&dateEl.value!==today)setDateValue(today,false);
+  if(followToday||dateEl.value===today)refresh();
+},15000);
 </script>
 </body>
 </html>
