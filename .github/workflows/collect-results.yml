@@ -2,7 +2,6 @@ name: Collect Xoso88 results
 
 on:
   push:
-    # A workflow change also performs one ordered catch-up collection for today.
     paths:
       - ".github/workflows/collect-results.yml"
   workflow_dispatch:
@@ -23,9 +22,8 @@ on:
         default: ""
         type: string
   schedule:
-    # 16:10 Vietnam time (UTC+7). One runner owns the complete live session
-    # so no region is missed between separate scheduled workflow starts.
-    - cron: "10 9 * * *"
+    # 16:00 Vietnam time (UTC+7): one run cycles all regions until 21:00.
+    - cron: "0 9 * * *"
 
 permissions:
   contents: read
@@ -38,7 +36,7 @@ jobs:
   collect:
     if: ${{ github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -56,10 +54,8 @@ jobs:
           import os
           import requests
           from urllib.parse import urlsplit
-
           key = os.environ["SUPABASE_SERVICE_ROLE_KEY"].strip()
-          raw = os.environ["SUPABASE_URL"].strip()
-          parsed = urlsplit(raw)
+          parsed = urlsplit(os.environ["SUPABASE_URL"].strip())
           assert key, "SUPABASE_SERVICE_ROLE_KEY is empty"
           assert parsed.scheme == "https" and parsed.netloc == "mwdlwvychuolybbfvyem.supabase.co"
           assert parsed.path.rstrip("/") in ("", "/rest/v1")
@@ -72,7 +68,7 @@ jobs:
           response.raise_for_status()
           PY
 
-      - name: Poll every published result during the live draw windows
+      - name: Poll every region until 21:00 Vietnam time
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
@@ -95,9 +91,9 @@ jobs:
 
           if [ "$GITHUB_EVENT_NAME" = "schedule" ] || [ "$REGION" = "all" ]; then
             if [ -n "$TARGET_DATE" ]; then
-              python -m scraper.daily_live --poll-seconds 10 --date "$TARGET_DATE"
+              python -m scraper.daily_live --poll-seconds 30 --date "$TARGET_DATE"
             else
-              python -m scraper.daily_live --poll-seconds 10
+              python -m scraper.daily_live --poll-seconds 30
             fi
             exit 0
           fi
