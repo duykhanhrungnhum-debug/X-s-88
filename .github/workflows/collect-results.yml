@@ -19,9 +19,9 @@ on:
   schedule:
     # Vietnam time (UTC+7). Separate start triggers leave GitHub time to queue
     # the job before each draw window; each job polls one region only.
-    - cron: "10 9 * * *"   # South: 16:15-16:35
-    - cron: "10 10 * * *"  # Central: 17:15-17:35
-    - cron: "10 11 * * *"  # North: 18:15-18:35
+    - cron: "10 9 * * *"   # South: 16:15-16:45
+    - cron: "10 10 * * *"  # Central: 17:15-17:45
+    - cron: "10 11 * * *"  # North: 18:15-18:45
 
 permissions:
   contents: read
@@ -66,7 +66,7 @@ jobs:
           print(f"Supabase REST probe HTTP status={response.status_code}")
           response.raise_for_status()
           PY
-      - name: Poll South only during 16:15-16:35 Vietnam time
+      - name: Poll South only during 16:15-16:45 Vietnam time
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
@@ -74,9 +74,9 @@ jobs:
         run: |
           set -euo pipefail
           if [ -n "$TARGET_DATE" ]; then
-            python -m scraper.live_window --region mien-nam --start 16:15 --end 16:35 --poll-seconds 60 --date "$TARGET_DATE"
+            python -m scraper.live_window --region mien-nam --start 16:15 --end 16:45 --poll-seconds 30 --date "$TARGET_DATE"
           else
-            python -m scraper.live_window --region mien-nam --start 16:15 --end 16:35 --poll-seconds 60
+            python -m scraper.live_window --region mien-nam --start 16:15 --end 16:45 --poll-seconds 30
           fi
 
   central:
@@ -114,7 +114,7 @@ jobs:
           print(f"Supabase REST probe HTTP status={response.status_code}")
           response.raise_for_status()
           PY
-      - name: Poll Central only during 17:15-17:35 Vietnam time
+      - name: Poll Central only during 17:15-17:45 Vietnam time
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
@@ -122,9 +122,9 @@ jobs:
         run: |
           set -euo pipefail
           if [ -n "$TARGET_DATE" ]; then
-            python -m scraper.live_window --region mien-trung --start 17:15 --end 17:35 --poll-seconds 60 --date "$TARGET_DATE"
+            python -m scraper.live_window --region mien-trung --start 17:15 --end 17:45 --poll-seconds 30 --date "$TARGET_DATE"
           else
-            python -m scraper.live_window --region mien-trung --start 17:15 --end 17:35 --poll-seconds 60
+            python -m scraper.live_window --region mien-trung --start 17:15 --end 17:45 --poll-seconds 30
           fi
 
   north:
@@ -162,7 +162,7 @@ jobs:
           print(f"Supabase REST probe HTTP status={response.status_code}")
           response.raise_for_status()
           PY
-      - name: Poll North only during 18:15-18:35 Vietnam time
+      - name: Poll North only during 18:15-18:45 Vietnam time
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
@@ -170,7 +170,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -n "$TARGET_DATE" ]; then
-            python -m scraper.live_window --region mien-bac --start 18:15 --end 18:35 --poll-seconds 60 --date "$TARGET_DATE"
+            python -m scraper.live_window --region mien-bac --start 18:15 --end 18:45 --poll-seconds 30 --date "$TARGET_DATE"
           else
-            python -m scraper.live_window --region mien-bac --start 18:15 --end 18:35 --poll-seconds 60
+            python -m scraper.live_window --region mien-bac --start 18:15 --end 18:45 --poll-seconds 30
           fi
