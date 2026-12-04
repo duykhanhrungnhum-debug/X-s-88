@@ -77,7 +77,7 @@ def test_source_date_mismatch_is_not_treated_as_technical_failure():
     summary = run_window(
         region="mien-trung",
         start=time(17, 15),
-        end=time(17, 15),
+        end=time(17, 16),
         poll_seconds=60,
         now_fn=clock.now,
         sleep_fn=clock.sleep,
@@ -85,6 +85,6 @@ def test_source_date_mismatch_is_not_treated_as_technical_failure():
         log_fn=lambda _: None,
     )
 
-    assert calls == ["mien-trung"]
-    assert summary.not_ready == 1
+    assert calls == ["mien-trung", "mien-trung"]
+    assert summary.not_ready == 2
     assert summary.errors == 0
