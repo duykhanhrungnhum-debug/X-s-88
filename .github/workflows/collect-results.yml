@@ -23,6 +23,7 @@ on:
         type: string
   schedule:
     # 16:00 Vietnam time (UTC+7): one run cycles all regions until 21:00.
+    # Manual catch-up requested on 2026-12-05; no runtime behavior change.
     - cron: "0 9 * * *"
 
 permissions:
