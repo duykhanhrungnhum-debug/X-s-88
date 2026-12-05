@@ -79,15 +79,10 @@ jobs:
           set -euo pipefail
 
           if [ "$GITHUB_EVENT_NAME" = "push" ]; then
-            failed=0
-            for region in mien-nam mien-trung mien-bac; do
-              echo "CATCH_UP_START region=$region"
-              if ! python -m scraper.collect_live --region "$region"; then
-                echo "CATCH_UP_FAILED region=$region" >&2
-                failed=1
-              fi
-            done
-            exit "$failed"
+            # A workflow update after 16:00 must not stop after a single catch-up
+            # fetch. Resume the same ordered live polling loop through 21:00.
+            python -m scraper.daily_live --poll-seconds 30
+            exit 0
           fi
 
           if [ "$GITHUB_EVENT_NAME" = "schedule" ] || [ "$REGION" = "all" ]; then
