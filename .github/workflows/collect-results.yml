@@ -22,9 +22,9 @@ on:
         default: ""
         type: string
   schedule:
-    # 16:00 Vietnam time (UTC+7): one run cycles all regions until 21:00.
-    # Manual catch-up requested on 2026-12-05; no runtime behavior change.
-    - cron: "0 9 * * *"
+    # Start runner at 15:55 Vietnam time (UTC+7); daily_live waits and polls from 16:00 to 21:00.
+    # Offset from the top of the hour to reduce GitHub schedule queue drops.
+    - cron: "55 8 * * *"
 
 permissions:
   contents: read
