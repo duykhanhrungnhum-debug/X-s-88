@@ -22,9 +22,12 @@ on:
         default: ""
         type: string
   schedule:
-    # Start runner at 15:55 Vietnam time (UTC+7); daily_live waits and polls from 16:00 to 21:00.
-    # Offset from the top of the hour to reduce GitHub schedule queue drops.
+    # Primary start at 15:55 Vietnam time (UTC+7); daily_live polls from 16:00 to 21:00.
     - cron: "55 8 * * *"
+    # Backup starts every 5 minutes during the live window. With the shared
+    # concurrency group, these are queued/coalesced and can take over if the
+    # active runner exits early; a backup after 21:00 exits without collecting.
+    - cron: "*/5 9-13 * * *"
 
 permissions:
   contents: read
