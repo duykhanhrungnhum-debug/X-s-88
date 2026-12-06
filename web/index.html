@@ -106,6 +106,9 @@ let region='south';
 let followToday=true;
 let pageReady=false;
 let hasLoadedResults=false;
+let refreshInFlight=false;
+let refreshQueued=false;
+let refreshGeneration=0;
 const dateEl=document.getElementById('date');
 const resultsEl=document.getElementById('results');
 const statusEl=document.getElementById('status');
@@ -228,9 +231,16 @@ async function loadRecentDates(){
   }catch(e){holder.innerHTML=''}
 }
 async function refresh(){
+  const generation=++refreshGeneration;
+  if(refreshInFlight){
+    refreshQueued=true;
+    return;
+  }
+  refreshInFlight=true;
   const selected=dateEl.value;
+  const requestedRegion=region;
   statusEl.textContent='Đang đồng bộ…';
-  document.getElementById('pageTitle').textContent='KẾT QUẢ XỔ SỐ '+regionNames[region].toUpperCase();
+  document.getElementById('pageTitle').textContent='KẾT QUẢ XỔ SỐ '+regionNames[requestedRegion].toUpperCase();
   document.getElementById('dateTitle').textContent=fmtWeekday(selected)+', '+fmtDate(selected)+' • dữ liệu đã xác thực';
   if(!hasLoadedResults)resultsEl.innerHTML='<div class="empty"><strong>Đang tải…</strong>Đang kiểm tra dữ liệu của ngày đã chọn.</div>';
   updateUrl();syncSeo();updateDateControls();
@@ -240,19 +250,29 @@ async function refresh(){
       validation_status:'eq.valid',
       published_at:'not.is.null',
       draw_date:'eq.'+selected,
-      'lottery_provinces.region':'eq.'+region,
+      'lottery_provinces.region':'eq.'+requestedRegion,
       order:'published_at.asc'
     });
     const res=await fetch(REST_BASE+'/lottery_draws?'+qs.toString(),{cache:'no-store',headers:apiHeaders()});
     if(!res.ok)throw new Error('HTTP '+res.status+' '+await res.text());
     const draws=await res.json();
+    if(generation!==refreshGeneration)return;
     resultsEl.innerHTML=renderResults(draws);
     hasLoadedResults=true;
     statusEl.textContent='Cập nhật '+new Date().toLocaleTimeString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})+' • tự đồng bộ 15 giây';
     await loadRecentDates();
   }catch(e){
+    if(generation!==refreshGeneration)return;
+    console.warn('Xoso88 refresh failed:',e);
     if(!hasLoadedResults)resultsEl.innerHTML='<div class="empty"><strong>Chưa kết nối được dữ liệu</strong>API chưa trả kết quả. Không hiển thị số giả.</div>';
     statusEl.textContent=hasLoadedResults?'Lỗi đồng bộ; đang giữ dữ liệu đã tải':'Lỗi kết nối API';
+    statusEl.title=String(e?.message||e);
+  }finally{
+    refreshInFlight=false;
+    if(refreshQueued){
+      refreshQueued=false;
+      queueMicrotask(()=>refresh());
+    }
   }
 }
 async function init(){
