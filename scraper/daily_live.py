@@ -120,10 +120,7 @@ def run_once(
         raise ValueError("session start must be earlier than session end")
 
     now_fn = now_fn or (lambda: datetime.now(VIETNAM_TZ))
-    collect_fn = collect
-    if collect_fn is None:
-        from .collect_live import collect as default_collect
-        collect_fn = default_collect
+    collect_fn = collect_fn or collect
 
     current = _local_now(now_fn)
     draw_date = target_date or current.date()
@@ -179,7 +176,7 @@ def run_day(
 
     now_fn = now_fn or (lambda: datetime.now(VIETNAM_TZ))
     sleep_fn = sleep_fn or time.sleep
-    collect_fn = collect
+    collect_fn = collect_fn or collect
 
     current = _local_now(now_fn)
     draw_date = target_date or current.date()
