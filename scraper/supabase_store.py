@@ -115,6 +115,22 @@ class SupabaseStore:
             raise RuntimeError("Supabase did not return the source_fetch row")
         return str(rows[0]["id"])
 
+    def update_fetch_status(
+        self,
+        fetch_id: str,
+        *,
+        status: str,
+        error_message: str | None,
+    ) -> None:
+        """Record that an HTTP 200 page was stale or could not be parsed."""
+        self._request(
+            "PATCH",
+            "source_fetches",
+            params={"id": f"eq.{fetch_id}"},
+            json={"status": status, "error_message": error_message},
+            prefer="return=minimal",
+        )
+
     def find_or_create_province(self, *, code: str, name: str, region: str) -> str:
         existing = self._request(
             "GET",
