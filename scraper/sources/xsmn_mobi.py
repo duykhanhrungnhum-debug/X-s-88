@@ -75,17 +75,50 @@ PROVINCE_ALIASES = {
     },
 }
 
-PRIZE_ROWS = {
+# Prize number lengths differ by region. Southern/central results have 9
+# prize rows; northern results have 8 rows and different digit lengths.
+SOUTH_CENTRAL_PRIZE_ROWS = {
     "g8": ("Giải tám", 2),
+    "giai tam": ("Giải tám", 2),
     "g7": ("Giải bảy", 3),
+    "giai bay": ("Giải bảy", 3),
     "g6": ("Giải sáu", 4),
+    "giai sau": ("Giải sáu", 4),
     "g5": ("Giải năm", 4),
+    "giai nam": ("Giải năm", 4),
     "g4": ("Giải tư", 5),
+    "giai tu": ("Giải tư", 5),
     "g3": ("Giải ba", 5),
+    "giai ba": ("Giải ba", 5),
     "g2": ("Giải nhì", 5),
+    "giai nhi": ("Giải nhì", 5),
     "g1": ("Giải nhất", 5),
+    "giai nhat": ("Giải nhất", 5),
     "db": ("Giải Đặc Biệt", 6),
+    "gdb": ("Giải Đặc Biệt", 6),
     "dac biet": ("Giải Đặc Biệt", 6),
+    "giai dac biet": ("Giải Đặc Biệt", 6),
+}
+
+NORTH_PRIZE_ROWS = {
+    "db": ("Giải Đặc Biệt", 5),
+    "gdb": ("Giải Đặc Biệt", 5),
+    "dac biet": ("Giải Đặc Biệt", 5),
+    "giai dac biet": ("Giải Đặc Biệt", 5),
+    "g1": ("Giải nhất", 5),
+    "giai nhat": ("Giải nhất", 5),
+    "g2": ("Giải nhì", 5),
+    "giai nhi": ("Giải nhì", 5),
+    "g3": ("Giải ba", 5),
+    "giai ba": ("Giải ba", 5),
+    "g4": ("Giải tư", 4),
+    "giai tu": ("Giải tư", 4),
+    "g5": ("Giải năm", 4),
+    "giai nam": ("Giải năm", 4),
+    "g6": ("Giải sáu", 3),
+    "giai sau": ("Giải sáu", 3),
+    "g7": ("Giải bảy", 2),
+    "giai bay": ("Giải bảy", 2),
 }
 
 
@@ -178,7 +211,8 @@ def parse_live_page(html: bytes | str, region: str) -> dict[str, dict[str, list[
                 continue
             label = _norm(cells[0].get_text(" ", strip=True))
             compact = label.replace(" ", "")
-            prize = PRIZE_ROWS.get(compact) or PRIZE_ROWS.get(label)
+            prize_map = NORTH_PRIZE_ROWS if region == "mien-bac" else SOUTH_CENTRAL_PRIZE_ROWS
+            prize = prize_map.get(compact) or prize_map.get(label)
             if not prize:
                 continue
             prize_name, number_length = prize
