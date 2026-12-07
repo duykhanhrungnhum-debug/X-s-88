@@ -27,7 +27,7 @@ on:
     # GitHub cron is UTC. 09:00–13:55 UTC = 16:00–20:55 Vietnam time.
     # Each invocation performs one short poll and exits; no long-lived runner,
     # sleep-until-16:00, or six-hour timeout.
-    - cron: "*/5 9-13 * * *"
+    - cron: "1-56/5 9-13 * * *"
 
 permissions:
   contents: read
