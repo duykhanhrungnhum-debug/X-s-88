@@ -56,24 +56,34 @@ def test_collect_maps_source_region_to_database_enum(monkeypatch):
     assert kwargs["source_fetch_id"] == "fetch-1"
 
 
-def test_collect_refuses_mismatched_source_date(monkeypatch):
+def test_collect_refuses_mismatched_primary_and_fallback_dates(monkeypatch):
     store = FakeStore()
-    response = FetchResponse(
+    primary = FetchResponse(
         url="https://www.minhngoc.net.vn/ket-qua-xo-so/mien-nam/17-09-2026.html",
         status_code=200,
-        content=b"fixture",
-        content_hash="hash",
+        content=b"primary-stale",
+        content_hash="primary-hash",
+    )
+    fallback = FetchResponse(
+        url="https://xsmn.mobi/truc-tiep-xsmn.html",
+        status_code=200,
+        content=b"fallback-stale",
+        content_hash="fallback-hash",
     )
 
     monkeypatch.setattr(collect_live.SupabaseStore, "from_env", lambda: store)
-    monkeypatch.setattr(collect_live, "fetch_html", lambda url: response)
+    monkeypatch.setattr(collect_live, "fetch_html", lambda url: primary)
     monkeypatch.setattr(collect_live, "extract_region_result_date", lambda content, region: date(2026, 9, 16))
-    monkeypatch.setattr(collect_live, "parse_html", lambda content, region, target_date=None: pytest.fail("parser must not run"))
+    monkeypatch.setattr(collect_live, "fetch_live", lambda region: fallback)
+    monkeypatch.setattr(collect_live, "extract_live_date", lambda content, region: date(2026, 9, 16))
+    monkeypatch.setattr(collect_live, "parse_live_page", lambda content, region: pytest.fail("stale fallback must not be parsed"))
+    monkeypatch.setattr(collect_live, "parse_html", lambda content, region, target_date=None: pytest.fail("stale primary must not be parsed"))
 
-    with pytest.raises(RuntimeError, match="refusing to publish mismatched data"):
+    with pytest.raises(collect_live.SourceDateMismatchError, match="XSMN.mobi returned"):
         collect_live.collect("mien-nam", date(2026, 9, 17))
 
     assert len(store.publish_calls) == 0
+    assert len(store.status_updates) == 2
 
 
 def test_all_source_regions_have_database_enum_mapping():
