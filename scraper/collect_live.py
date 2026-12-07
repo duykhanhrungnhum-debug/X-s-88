@@ -1,11 +1,10 @@
-"""Collect one public Minh Ngoc daily page and publish only validated results."""
+"""Collect a region from Minh Ngoc, falling back to its live XSMN.mobi page."""
 from __future__ import annotations
 
-import argparse
-from datetime import date, datetime, timezone
-from zoneinfo import ZoneInfo
 import re
 import unicodedata
+from datetime import date, datetime, timezone
+from zoneinfo import ZoneInfo
 
 from .models import LotteryResult
 from .pipeline import publish_validated_result, validate_result
@@ -14,6 +13,13 @@ from .sources.minhngoc_html import (
     extract_region_result_date,
     fetch_html,
     parse_html,
+)
+from .sources.xsmn_mobi import (
+    XsmnDateMismatchError,
+    build_live_url,
+    extract_live_date,
+    fetch_live,
+    parse_live_page,
 )
 from .supabase_store import SupabaseStore
 
@@ -37,6 +43,110 @@ def province_code(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", ascii_name).strip("-")
 
 
+def _publish_provinces(
+    store: SupabaseStore,
+    provinces: dict[str, dict[str, list[str]]],
+    *,
+    target_date: date,
+    source_url: str,
+    fetched_at: datetime,
+    db_region: str,
+    source_fetch_id: str,
+) -> list[str]:
+    published: list[str] = []
+    for province, prizes in provinces.items():
+        result = LotteryResult(
+            province=province,
+            draw_date=target_date.isoformat(),
+            prizes=prizes,
+            source_url=source_url,
+            fetched_at=fetched_at,
+        )
+        validated = validate_result(result)
+        draw_id = publish_validated_result(
+            store,
+            validated,
+            province_code=province_code(province),
+            region=db_region,
+            source_fetch_id=source_fetch_id,
+        )
+        published.append(draw_id)
+    return published
+
+
+def _mark_fetch_failed(store: SupabaseStore, fetch_id: str, reason: str) -> None:
+    """Persist parser/date failures instead of leaving a misleading FETCHED row."""
+    store.update_fetch_status(
+        fetch_id,
+        status="failed",
+        error_message=reason[:1000],
+    )
+
+
+def _collect_xsmn_fallback(
+    store: SupabaseStore,
+    *,
+    region: str,
+    target_date: date,
+    db_region: str,
+) -> list[str]:
+    url = build_live_url(region)
+    fetched_at = datetime.now(timezone.utc)
+    try:
+        response = fetch_live(region)
+    except Exception as exc:
+        store.record_fetch(
+            source_name="xsmn_mobi",
+            source_url=url,
+            fetched_at=fetched_at,
+            http_status=None,
+            status="failed",
+            error_message=f"{type(exc).__name__}: {exc}",
+        )
+        raise RuntimeError(
+            f"Minh Ngoc did not provide {target_date.isoformat()} results and "
+            f"XSMN.mobi fallback failed: {type(exc).__name__}: {exc}"
+        ) from exc
+
+    fetch_id = store.record_fetch(
+        source_name="xsmn_mobi",
+        source_url=url,
+        fetched_at=fetched_at,
+        http_status=response.status_code,
+        status="fetched",
+        content_hash=response.content_hash,
+    )
+
+    actual_date = extract_live_date(response.content, region)
+    if actual_date != target_date:
+        reason = (
+            f"XSMN.mobi returned {region} results for "
+            f"{actual_date.isoformat() if actual_date else 'an unknown date'}, "
+            f"but collector requested {target_date.isoformat()}"
+        )
+        _mark_fetch_failed(store, fetch_id, reason)
+        raise SourceDateMismatchError(reason)
+
+    provinces = parse_live_page(response.content, region)
+    if not provinces:
+        reason = (
+            f"XSMN.mobi page for {region} on {target_date.isoformat()} "
+            "contained no recognizable published prize rows"
+        )
+        _mark_fetch_failed(store, fetch_id, reason)
+        raise RuntimeError(reason)
+
+    return _publish_provinces(
+        store,
+        provinces,
+        target_date=target_date,
+        source_url=url,
+        fetched_at=fetched_at,
+        db_region=db_region,
+        source_fetch_id=fetch_id,
+    )
+
+
 def collect(region: str, target_date: date) -> list[str]:
     if region not in SOURCE_TO_DB_REGION:
         raise ValueError(f"Unsupported collector region: {region}")
@@ -45,6 +155,7 @@ def collect(region: str, target_date: date) -> list[str]:
     url = build_region_url(region, target_date)
     fetched_at = datetime.now(timezone.utc)
     store = SupabaseStore.from_env()
+
     try:
         response = fetch_html(url)
     except Exception as exc:
@@ -54,9 +165,14 @@ def collect(region: str, target_date: date) -> list[str]:
             fetched_at=fetched_at,
             http_status=None,
             status="failed",
-            error_message=str(exc),
+            error_message=f"{type(exc).__name__}: {exc}",
         )
-        raise
+        return _collect_xsmn_fallback(
+            store,
+            region=region,
+            target_date=target_date,
+            db_region=db_region,
+        )
 
     fetch_id = store.record_fetch(
         source_name="minhngoc",
@@ -69,46 +185,58 @@ def collect(region: str, target_date: date) -> list[str]:
 
     actual_date = extract_region_result_date(response.content, region)
     if actual_date != target_date:
-        raise SourceDateMismatchError(
-            f"Minh Ngoc returned {region} results for {actual_date.isoformat() if actual_date else 'an unknown date'}, "
-            f"but collector requested {target_date.isoformat()}; refusing to publish mismatched data"
+        reason = (
+            f"Minh Ngoc returned {region} results for "
+            f"{actual_date.isoformat() if actual_date else 'an unknown date'}, "
+            f"but collector requested {target_date.isoformat()}; trying XSMN.mobi"
+        )
+        _mark_fetch_failed(store, fetch_id, reason)
+        return _collect_xsmn_fallback(
+            store,
+            region=region,
+            target_date=target_date,
+            db_region=db_region,
         )
 
     rows = parse_html(response.content, region, target_date)
     if not rows:
-        raise RuntimeError(f"No {region} result rows found for {target_date.isoformat()} at {url}")
+        reason = (
+            f"Minh Ngoc page for {region} on {target_date.isoformat()} "
+            "contained no recognizable prize rows; trying XSMN.mobi"
+        )
+        _mark_fetch_failed(store, fetch_id, reason)
+        return _collect_xsmn_fallback(
+            store,
+            region=region,
+            target_date=target_date,
+            db_region=db_region,
+        )
 
     by_province: dict[str, dict[str, list[str]]] = {}
     for row in rows:
         by_province.setdefault(row.province, {}).setdefault(row.prize, []).extend(row.numbers)
 
-    published: list[str] = []
-    for province, prizes in by_province.items():
-        result = LotteryResult(
-            province=province,
-            draw_date=target_date.isoformat(),
-            prizes=prizes,
-            source_url=url,
-            fetched_at=fetched_at,
-        )
-        validated = validate_result(result)
-        draw_id = publish_validated_result(
-            store,
-            validated,
-            province_code=province_code(province),
-            region=db_region,
-            source_fetch_id=fetch_id,
-        )
-        published.append(draw_id)
-    return published
+    return _publish_provinces(
+        store,
+        by_province,
+        target_date=target_date,
+        source_url=url,
+        fetched_at=fetched_at,
+        db_region=db_region,
+        source_fetch_id=fetch_id,
+    )
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--region", choices=["mien-bac", "mien-trung", "mien-nam"], required=True)
+    parser = __import__("argparse").ArgumentParser()
+    parser.add_argument(
+        "--region",
+        choices=["mien-bac", "mien-trung", "mien-nam"],
+        required=True,
+    )
     parser.add_argument(
         "--date",
-        help="Exact source date to collect. Omit for scheduled mode, which waits for today's published results.",
+        help="Exact source date YYYY-MM-DD; omit for today's Vietnam date.",
     )
     args = parser.parse_args()
     target_date = (
@@ -116,16 +244,11 @@ def main() -> None:
         if args.date
         else datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date()
     )
-
-    try:
-        ids = collect(args.region, target_date)
-    except SourceDateMismatchError as exc:
-        if not args.date:
-            print(f"No {args.region} results published for {target_date.isoformat()} yet; waiting for the next scheduled run.")
-            return
-        raise exc
-
-    print(f"published {len(ids)} draw(s): {', '.join(ids)}")
+    ids = collect(args.region, target_date)
+    print(
+        f"published {len(ids)} draw(s) for {args.region}: "
+        f"{', '.join(ids) if ids else 'none'}"
+    )
 
 
 if __name__ == "__main__":
