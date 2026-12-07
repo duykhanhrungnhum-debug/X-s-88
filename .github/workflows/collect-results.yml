@@ -82,7 +82,11 @@ jobs:
           set -euo pipefail
 
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "$REGION" != "all" ]; then
-            python -m scraper.collect_live --region "$REGION" ${TARGET_DATE:+--date "$TARGET_DATE"}
+            if [ -n "$TARGET_DATE" ]; then
+              python -m scraper.collect_live --region "$REGION" --date "$TARGET_DATE"
+            else
+              python -m scraper.collect_live --region "$REGION"
+            fi
             exit 0
           fi
 
