@@ -4,6 +4,8 @@ on:
   push:
     paths:
       - ".github/workflows/collect-results.yml"
+      - "scraper/**"
+      - "requirements.txt"
   workflow_dispatch:
     inputs:
       region:
@@ -22,11 +24,9 @@ on:
         default: ""
         type: string
   schedule:
-    # Primary start at 15:55 Vietnam time (UTC+7); daily_live polls from 16:00 to 21:00.
-    - cron: "55 8 * * *"
-    # Backup starts every 5 minutes during the live window. With the shared
-    # concurrency group, these are queued/coalesced and can take over if the
-    # active runner exits early; a backup after 21:00 exits without collecting.
+    # GitHub cron is UTC. 09:00–13:55 UTC = 16:00–20:55 Vietnam time.
+    # Each invocation performs one short poll and exits; no long-lived runner,
+    # sleep-until-16:00, or six-hour timeout.
     - cron: "*/5 9-13 * * *"
 
 permissions:
@@ -40,7 +40,7 @@ jobs:
   collect:
     if: ${{ github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 360
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -72,7 +72,7 @@ jobs:
           response.raise_for_status()
           PY
 
-      - name: Poll every region until 21:00 Vietnam time
+      - name: Run one ordered live poll
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
@@ -81,31 +81,13 @@ jobs:
         run: |
           set -euo pipefail
 
-          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
-            # A workflow update after 16:00 must not stop after a single catch-up
-            # fetch. Resume the same ordered live polling loop through 21:00.
-            python -m scraper.daily_live --poll-seconds 30
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "$REGION" != "all" ]; then
+            python -m scraper.collect_live --region "$REGION" ${TARGET_DATE:+--date "$TARGET_DATE"}
             exit 0
           fi
-
-          if [ "$GITHUB_EVENT_NAME" = "schedule" ] || [ "$REGION" = "all" ]; then
-            if [ -n "$TARGET_DATE" ]; then
-              python -m scraper.daily_live --poll-seconds 30 --date "$TARGET_DATE"
-            else
-              python -m scraper.daily_live --poll-seconds 30
-            fi
-            exit 0
-          fi
-
-          case "$REGION" in
-            mien-nam) START="16:15"; END="17:00" ;;
-            mien-trung) START="17:15"; END="18:00" ;;
-            mien-bac) START="18:15"; END="19:00" ;;
-            *) echo "Unsupported region: $REGION" >&2; exit 2 ;;
-          esac
 
           if [ -n "$TARGET_DATE" ]; then
-            python -m scraper.live_window --region "$REGION" --start "$START" --end "$END" --poll-seconds 10 --date "$TARGET_DATE"
+            python -m scraper.daily_live --once --date "$TARGET_DATE"
           else
-            python -m scraper.live_window --region "$REGION" --start "$START" --end "$END" --poll-seconds 10
+            python -m scraper.daily_live --once
           fi
