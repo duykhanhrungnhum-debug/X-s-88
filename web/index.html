@@ -137,10 +137,13 @@ function updateUrl(){
   u.searchParams.set('region',region);
   if(followToday){
     u.searchParams.delete('date');
+    u.searchParams.delete('view');
   }else if(dateEl.value){
     u.searchParams.set('date',dateEl.value);
+    u.searchParams.set('view','history');
   }else{
     u.searchParams.delete('date');
+    u.searchParams.delete('view');
   }
   const query=u.searchParams.toString();
   history.replaceState(null,'',u.pathname+(query?'?'+query:''));
@@ -288,7 +291,10 @@ async function init(){
   if(Object.prototype.hasOwnProperty.call(regionNames,requestedRegion))region=requestedRegion;
   setActiveRegion();
   const requestedDate=params.get('date');
-  followToday=!validDate(requestedDate);
+  const explicitHistory=params.get('view')==='history'&&validDate(requestedDate);
+  // Legacy URLs may contain a date auto-written by older builds. Treat those
+  // as Today; only an explicitly marked history URL can pin a past date.
+  followToday=!explicitHistory;
   const start=followToday?vnTodayISO():requestedDate;
   setDateValue(start,false);
   await refresh();
