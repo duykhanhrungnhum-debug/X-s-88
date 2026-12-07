@@ -33,7 +33,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: xoso88-live-collector-${{ github.ref }}
+  group: xoso88-live-collector-onepass-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
