@@ -1,4 +1,8 @@
-"""Poll all three Xoso88 regions in the required order."""
+"""Poll all three Xoso88 regions in the required order.
+
+Scheduled invocations use one-pass mode so each cron tick can catch newly
+published prizes without holding a runner open between checks.
+"""
 from __future__ import annotations
 
 import argparse
