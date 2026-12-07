@@ -12,7 +12,7 @@ from datetime import date, datetime, time as clock_time
 from typing import Callable
 from zoneinfo import ZoneInfo
 
-from .collect_live import SourceDateMismatchError, collect
+from .collect_live import SourceDateMismatchError, SourceNoResultsYetError, collect
 
 VIETNAM_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 LIVE_START = clock_time(16, 0)
@@ -73,7 +73,7 @@ def _poll_regions(
                     f"RESULT_NOT_READY region={region} date={draw_date.isoformat()} "
                     "source_has_no_new_published_result"
                 )
-        except SourceDateMismatchError as exc:
+        except (SourceDateMismatchError, SourceNoResultsYetError) as exc:
             state["not_ready"] += 1
             log_fn(
                 f"RESULT_NOT_READY region={region} date={draw_date.isoformat()} "
@@ -242,7 +242,7 @@ def run_day(
                         f"RESULT_NOT_READY region={region} date={draw_date.isoformat()} "
                         "source_has_no_new_published_result"
                     )
-            except SourceDateMismatchError as exc:
+            except (SourceDateMismatchError, SourceNoResultsYetError) as exc:
                 state["not_ready"] += 1
                 log_fn(
                     f"RESULT_NOT_READY region={region} date={draw_date.isoformat()} "
