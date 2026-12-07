@@ -11,10 +11,14 @@ class FakeStore:
     def __init__(self):
         self.fetch_calls = []
         self.publish_calls = []
+        self.status_updates = []
 
     def record_fetch(self, **kwargs):
         self.fetch_calls.append(kwargs)
-        return "fetch-1"
+        return f"fetch-{len(self.fetch_calls)}"
+
+    def update_fetch_status(self, fetch_id, *, status, error_message):
+        self.status_updates.append((fetch_id, status, error_message))
 
 
 def test_collect_maps_source_region_to_database_enum(monkeypatch):
@@ -88,3 +92,55 @@ def test_province_code_preserves_vietnamese_d_as_ascii_d():
 
 def test_province_code_normalizes_punctuation():
     assert collect_live.province_code("TP. HCM") == "tp-hcm"
+
+
+
+def test_collect_uses_xsmn_mobi_when_minhngoc_page_is_stale(monkeypatch):
+    from scraper.sources.minhngoc_html import FetchResponse
+
+    store = FakeStore()
+    primary = FetchResponse(
+        url="https://www.minhngoc.net.vn/ket-qua-xo-so/mien-nam/07-12-2026.html",
+        status_code=200,
+        content=b"stale",
+        content_hash="stale-hash",
+    )
+    fallback = FetchResponse(
+        url="https://xsmn.mobi/truc-tiep-xsmn.html",
+        status_code=200,
+        content=b"live-partial",
+        content_hash="live-hash",
+    )
+    fallback_rows = {
+        "Đồng Tháp": {"Giải tám": ["82"], "Giải bảy": ["760"]},
+        "Cà Mau": {"Giải tám": ["74"], "Giải bảy": ["714"]},
+    }
+
+    monkeypatch.setattr(collect_live.SupabaseStore, "from_env", lambda: store)
+    monkeypatch.setattr(collect_live, "fetch_html", lambda url: primary)
+    monkeypatch.setattr(
+        collect_live, "extract_region_result_date", lambda content, region: date(2026, 12, 6)
+    )
+    monkeypatch.setattr(collect_live, "fetch_live", lambda region: fallback)
+    monkeypatch.setattr(
+        collect_live, "extract_live_date", lambda content, region: date(2026, 12, 7)
+    )
+    monkeypatch.setattr(collect_live, "parse_live_page", lambda content, region: fallback_rows)
+    monkeypatch.setattr(
+        collect_live,
+        "publish_validated_result",
+        lambda store, result, **kwargs: store.publish_calls.append((result, kwargs))
+        or f"draw-{len(store.publish_calls)}",
+    )
+
+    published = collect_live.collect("mien-nam", date(2026, 12, 7))
+
+    assert len(published) == 2
+    assert len(store.fetch_calls) == 2
+    assert store.fetch_calls[0]["source_name"] == "minhngoc"
+    assert store.fetch_calls[1]["source_name"] == "xsmn_mobi"
+    assert store.status_updates[0][1] == "failed"
+    assert "returned mien-nam results for 2026-12-06" in store.status_updates[0][2]
+    assert all(kwargs["source_fetch_id"] == "fetch-2" for _, kwargs in store.publish_calls)
+    assert {result.province for result, _ in store.publish_calls} == {"Đồng Tháp", "Cà Mau"}
+    assert all(result.source_url == "https://xsmn.mobi/truc-tiep-xsmn.html" for result, _ in store.publish_calls)
