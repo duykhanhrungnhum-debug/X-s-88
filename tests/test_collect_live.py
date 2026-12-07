@@ -154,3 +154,41 @@ def test_collect_uses_xsmn_mobi_when_minhngoc_page_is_stale(monkeypatch):
     assert all(kwargs["source_fetch_id"] == "fetch-2" for _, kwargs in store.publish_calls)
     assert {result.province for result, _ in store.publish_calls} == {"Đồng Tháp", "Cà Mau"}
     assert all(result.source_url == "https://xsmn.mobi/truc-tiep-xsmn.html" for result, _ in store.publish_calls)
+
+
+
+def test_collect_marks_correct_date_without_numbers_as_not_ready_not_failed(monkeypatch):
+    store = FakeStore()
+    primary = FetchResponse(
+        url="https://www.minhngoc.net.vn/ket-qua-xo-so/mien-bac/07-12-2026.html",
+        status_code=200,
+        content=b"stale-primary",
+        content_hash="primary-hash",
+    )
+    fallback = FetchResponse(
+        url="https://xsmn.mobi/truc-tiep-xsmb.html",
+        status_code=200,
+        content=b"live-page-no-prizes-yet",
+        content_hash="fallback-hash",
+    )
+
+    monkeypatch.setattr(collect_live.SupabaseStore, "from_env", lambda: store)
+    monkeypatch.setattr(collect_live, "fetch_html", lambda url: primary)
+    monkeypatch.setattr(
+        collect_live, "extract_region_result_date",
+        lambda content, region: date(2026, 12, 6),
+    )
+    monkeypatch.setattr(collect_live, "fetch_live", lambda region: fallback)
+    monkeypatch.setattr(
+        collect_live, "extract_live_date",
+        lambda content, region: date(2026, 12, 7),
+    )
+    monkeypatch.setattr(collect_live, "parse_live_page", lambda content, region: {})
+
+    with pytest.raises(collect_live.SourceNoResultsYetError, match="no published prize values yet"):
+        collect_live.collect("mien-bac", date(2026, 12, 7))
+
+    assert len(store.publish_calls) == 0
+    assert len(store.fetch_calls) == 2
+    assert store.status_updates == [("fetch-1", "failed", store.status_updates[0][2])]
+    assert "trying XSMN.mobi" in store.status_updates[0][2]
