@@ -135,8 +135,15 @@ function setActiveRegion(){
 function updateUrl(){
   const u=new URL(location.href);
   u.searchParams.set('region',region);
-  if(dateEl.value)u.searchParams.set('date',dateEl.value);
-  history.replaceState(null,'',u.pathname+'?'+u.searchParams.toString());
+  if(followToday){
+    u.searchParams.delete('date');
+  }else if(dateEl.value){
+    u.searchParams.set('date',dateEl.value);
+  }else{
+    u.searchParams.delete('date');
+  }
+  const query=u.searchParams.toString();
+  history.replaceState(null,'',u.pathname+(query?'?'+query:''));
 }
 function syncSeo(){
   const selected=dateEl.value;
