@@ -35,6 +35,10 @@ class SourceDateMismatchError(RuntimeError):
     """The requested day's source page exists but is not published yet."""
 
 
+class SourceNoResultsYetError(RuntimeError):
+    """The requested date is present, but no prize values have been published yet."""
+
+
 def province_code(name: str) -> str:
     """Create a stable lowercase ASCII slug from the source display name."""
     source = name.strip().replace("Đ", "D").replace("đ", "d")
@@ -131,10 +135,12 @@ def _collect_xsmn_fallback(
     if not provinces:
         reason = (
             f"XSMN.mobi page for {region} on {target_date.isoformat()} "
-            "contained no recognizable published prize rows"
+            "has the correct draw date but no published prize values yet"
         )
-        _mark_fetch_failed(store, fetch_id, reason)
-        raise RuntimeError(reason)
+        # An empty live table is a normal state before the first draw is
+        # announced. Keep the HTTP fetch as successful and do not flag it as
+        # a parser/collector failure.
+        raise SourceNoResultsYetError(reason)
 
     return _publish_provinces(
         store,
