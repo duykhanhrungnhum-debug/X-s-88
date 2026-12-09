@@ -77,7 +77,7 @@ def test_inline_frontend_javascript_syntax():
     scripts = [
         s.get_text()
         for s in soup.find_all("script")
-        if s.get("type") != "application/ld+json" and not s.get("src")
+        if s.get("type") not in {"application/ld+json", "application/json"} and not s.get("src")
     ]
     assert scripts
 
