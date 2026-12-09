@@ -20,13 +20,11 @@ jobs:
       - name: Inspect current live source page structure
         run: |
           python - <<'PY'
-          import re
           from datetime import datetime
           from zoneinfo import ZoneInfo
           from bs4 import BeautifulSoup
           from scraper.sources.minhngoc_html import (
               build_region_url, fetch_html, extract_region_result_date, parse_html,
-              _result_tables,
           )
 
           target = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date()
@@ -35,30 +33,15 @@ jobs:
               response = fetch_html(url)
               soup = BeautifulSoup(response.content, "html.parser")
               text = " ".join(soup.get_text(" ", strip=True).split())
-              headings = re.findall(
-                  r"(?:TRỰC TIẾP|KẾT QUẢ|TƯỜNG THUẬT)[^.!?]{0,110}",
-                  text,
-                  flags=re.IGNORECASE,
-              )
               actual = extract_region_result_date(response.content, region)
               rows = parse_html(response.content, region, target) if actual == target else []
               provinces = sorted({row.province for row in rows})
-              print(f"REGION={region} HTTP={response.status_code} URL={url}")
-              print(f"PAGE_DATE={actual} TARGET_DATE={target} PROVINCES={provinces}")
-              print(f"HEADINGS={headings[:12]}")
-              print(f"HTML_BYTES={len(response.content)}")
-              if region == "mien-nam":
-                  for table in _result_tables(soup, region):
-                      province_cell = table.find("td", class_="tinh")
-                      if province_cell is None:
-                          continue
-                      province = province_cell.get_text(" ", strip=True)
-                      cells = {}
-                      for prize_class in ("giai8", "giai7", "giai6", "giai5", "giai4", "giai3"):
-                          cell = table.find("td", class_=prize_class)
-                          if cell is not None:
-                              cells[prize_class] = str(cell)[:1400]
-                      print(f"RAW_STATION={province} CELLS={cells}")
+              print(
+                  f"REGION={region} HTTP={response.status_code} "
+                  f"PAGE_DATE={actual} TARGET_DATE={target} "
+                  f"PROVINCES={provinces} PARSED_PRIZE_ROWS={len(rows)} "
+                  f"HTML_BYTES={len(response.content)}"
+              )
               if response.status_code != 200:
                   raise SystemExit(f"{region}: unexpected HTTP status")
           print("LIVE_SOURCE_INSPECTION=COMPLETE")
