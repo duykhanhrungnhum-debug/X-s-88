@@ -136,11 +136,32 @@ def extract_region_result_date(html: bytes | str, region: str) -> date | None:
 
 
 def _cell_numbers(cell: Tag) -> list[str]:
+    """Read one complete number per result node, including animated digit spans.
+
+    Minh Ngoc sometimes renders a number as separate nested digit spans. Read
+    each direct result container as a whole before considering leaf-node
+    fallbacks; otherwise a value such as 036 can be split into 0, 3, 6.
+    """
+    containers = cell.find_all("div", recursive=False)
+    if not containers:
+        containers = cell.find_all(["span", "strong"], recursive=False)
+
     values: list[str] = []
-    for node in cell.find_all(["div", "span", "strong"], recursive=True):
-        text = node.get_text(" ", strip=True)
+    for node in containers:
+        text = node.get_text("", strip=True)
         if text and text.isdigit():
             values.append(normalize_number(text))
+
+    if not values:
+        leaves = [
+            node for node in cell.find_all(["div", "span", "strong"], recursive=True)
+            if not node.find(["div", "span", "strong"])
+        ]
+        for node in leaves:
+            text = node.get_text("", strip=True)
+            if text and text.isdigit():
+                values.append(normalize_number(text))
+
     if not values:
         text = cell.get_text(" ", strip=True)
         values = [normalize_number(part) for part in text.replace("-", " ").split() if part.isdigit()]
