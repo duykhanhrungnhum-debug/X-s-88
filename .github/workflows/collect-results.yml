@@ -24,12 +24,13 @@ on:
         default: ""
         type: string
   schedule:
-    # GitHub cron is UTC. 09:00 UTC = 16:00 Vietnam time.
-    # Start at 16:00, with a one-minute backup kickoff, then poll every five
-    # minutes offset from the busiest :00/:05 boundaries. 13:56 UTC is 20:56 VN,
-    # still inside the collector's 16:00–21:00 local live window.
-    - cron: "0 9 * * *"
-    - cron: "1,6,11,16,21,26,31,36,41,46,51,56 9-13 * * *"
+    # Use the Vietnam IANA timezone directly to avoid UTC conversion errors.
+    # Start at 16:00 with a 16:01 backup, then poll at five-minute intervals
+    # offset from the busiest :00/:05 boundaries through 20:56 local time.
+    - cron: "0 16 * * *"
+      timezone: "Asia/Ho_Chi_Minh"
+    - cron: "1,6,11,16,21,26,31,36,41,46,51,56 16-20 * * *"
+      timezone: "Asia/Ho_Chi_Minh"
 
 permissions:
   contents: read
