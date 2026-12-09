@@ -309,3 +309,25 @@ def test_north_station_is_resolved_from_draw_weekday():
     rows = parse_html(MB_FIXTURE, "mien-bac", date(2026, 9, 16))
     assert rows
     assert {row.province for row in rows} == {"Bắc Ninh"}
+
+
+def test_cell_numbers_join_nested_digit_spans_and_preserve_leading_zeroes():
+    html = """
+    <table class="bkqmiennam"><tr><td>
+      <table class="rightcl">
+        <td class="tinh">Sóc Trăng</td>
+        <td class="giai8"><div><span>0</span><span>4</span></div></td>
+        <td class="giai7"><div><span>0</span><span>3</span><span>6</span></div></td>
+        <td class="giai6">
+          <div><span>4</span><span>2</span><span>9</span><span>2</span></div>
+          <div>5887</div>
+          <div>5200</div>
+        </td>
+      </table>
+    </td></tr></table>
+    """
+    rows = parse_html(html, "mien-nam")
+    values = {(row.prize, row.numbers) for row in rows}
+    assert ("Giải tám", ("04",)) in values
+    assert ("Giải bảy", ("036",)) in values
+    assert ("Giải sáu", ("4292", "5887", "5200")) in values
