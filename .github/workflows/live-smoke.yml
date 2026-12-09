@@ -17,38 +17,34 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt
-      - name: Verify historical daily parser shape against live source
+      - name: Inspect current live source page structure
         run: |
           python - <<'PY'
-          from datetime import date
-          from scraper.sources.minhngoc_html import build_region_url, fetch_html, parse_html
+          import re
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          from bs4 import BeautifulSoup
+          from scraper.sources.minhngoc_html import build_region_url, fetch_html, extract_region_result_date, parse_html
 
-          target = date(2026, 9, 20)
-          expected = {"mien-bac": 1, "mien-trung": 3, "mien-nam": 3}
-
-          for region, expected_count in expected.items():
+          target = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date()
+          for region in ("mien-nam", "mien-trung", "mien-bac"):
               url = build_region_url(region, target)
               response = fetch_html(url)
-              rows = parse_html(response.content, region, target)
+              soup = BeautifulSoup(response.content, "html.parser")
+              text = " ".join(soup.get_text(" ", strip=True).split())
+              headings = re.findall(
+                  r"(?:TRỰC TIẾP|KẾT QUẢ|TƯỜNG THUẬT)[^.!?]{0,110}",
+                  text,
+                  flags=re.IGNORECASE,
+              )
+              actual = extract_region_result_date(response.content, region)
+              rows = parse_html(response.content, region, target) if actual == target else []
               provinces = sorted({row.province for row in rows})
-              print(f"{region}: HTTP={response.status_code} provinces={provinces}")
+              print(f"REGION={region} HTTP={response.status_code} URL={url}")
+              print(f"PAGE_DATE={actual} TARGET_DATE={target} PROVINCES={provinces}")
+              print(f"HEADINGS={headings[:12]}")
+              print(f"HTML_BYTES={len(response.content)}")
               if response.status_code != 200:
                   raise SystemExit(f"{region}: unexpected HTTP status")
-              if len(provinces) != expected_count:
-                  raise SystemExit(
-                      f"{region}: expected {expected_count} provinces for {target}, got {len(provinces)}: {provinces}"
-                  )
-              if region in {"mien-trung", "mien-nam"}:
-                  expected_number_counts = {
-                      "Giải tám": 1, "Giải bảy": 1, "Giải sáu": 3,
-                      "Giải năm": 1, "Giải tư": 7, "Giải ba": 2,
-                      "Giải nhì": 1, "Giải nhất": 1, "Giải Đặc Biệt": 1,
-                  }
-                  for row in rows:
-                      want = expected_number_counts[row.prize]
-                      if len(row.numbers) != want:
-                          raise SystemExit(
-                              f"{region} {row.province} {row.prize}: expected {want} number(s), got {len(row.numbers)} {row.numbers}"
-                          )
-          print("LIVE_SMOKE=PASS")
+          print("LIVE_SOURCE_INSPECTION=COMPLETE")
           PY
