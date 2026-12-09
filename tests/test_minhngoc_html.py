@@ -48,13 +48,13 @@ MT_FIXTURE = """
 
 def test_build_region_url_uses_region_specific_daily_pages():
     assert build_region_url("mien-bac", date(2026, 9, 15)) == (
-        "https://www.minhngoc.net.vn/ket-qua-xo-so/mien-bac/15-09-2026.html"
+        "https://www.minhngoc.net/xo-so-truc-tiep/mien-bac.html"
     )
     assert build_region_url("mien-trung", date(2026, 9, 15)) == (
-        "https://www.minhngoc.net.vn/ket-qua-xo-so/mien-trung/15-09-2026.html"
+        "https://www.minhngoc.net/xo-so-truc-tiep/mien-trung.html"
     )
     assert build_region_url("mien-nam", date(2026, 9, 15)) == (
-        "https://www.minhngoc.net.vn/ket-qua-xo-so/mien-nam/15-09-2026.html"
+        "https://www.minhngoc.net/xo-so-truc-tiep/mien-nam.html"
     )
 
 
@@ -262,3 +262,50 @@ def test_rate_limiter_is_independent_per_host():
 def test_unknown_region_rejected():
     with pytest.raises(ValueError):
         parse_html("<html></html>", "unknown")
+
+
+def test_live_result_heading_date_overrides_the_page_date():
+    stale = """
+    <div>TRỰC TIẾP XỔ SỐ Miền Nam 09/12/2026</div>
+    <h2>TRỰC TIẾP XỔ SỐ Miền Nam - 08/12/2026</h2>
+    """
+    current = """
+    <div>TRỰC TIẾP XỔ SỐ Miền Nam 09/12/2026</div>
+    <h2>TRỰC TIẾP XỔ SỐ Miền Nam - 09/12/2026</h2>
+    """
+    assert extract_region_result_date(stale, "mien-nam") == date(2026, 12, 8)
+    assert extract_region_result_date(current, "mien-nam") == date(2026, 12, 9)
+
+
+def test_live_mien_nam_page_parses_only_scheduled_stations_for_today():
+    html = """
+    <div>TRỰC TIẾP XỔ SỐ Miền Nam 09/12/2026</div>
+    <h2>TRỰC TIẾP XỔ SỐ Miền Nam - 09/12/2026</h2>
+    <table class="bkqmiennam"><tr><td>
+      <table class="rightcl">
+        <td class="tinh">Đồng Nai</td><td class="giai8"><div>81</div></td>
+        <td class="giai7"><div>142</div></td>
+      </table>
+      <table class="rightcl">
+        <td class="tinh">Cần Thơ</td><td class="giai8"><div>47</div></td>
+      </table>
+      <table class="rightcl">
+        <td class="tinh">Sóc Trăng</td><td class="giai8"><div>04</div></td>
+        <td class="giai7"><div>036</div></td>
+      </table>
+      <table class="rightcl">
+        <td class="tinh">Tây Ninh</td><td class="giai8"><div>99</div></td>
+      </table>
+    </td></tr></table>
+    """
+    rows = parse_html(html, "mien-nam", date(2026, 12, 9))
+    assert {row.province for row in rows} == {"Đồng Nai", "Cần Thơ", "Sóc Trăng"}
+    assert any(row.province == "Đồng Nai" and row.prize == "Giải tám" and row.numbers == ("81",) for row in rows)
+    assert any(row.province == "Cần Thơ" and row.prize == "Giải tám" and row.numbers == ("47",) for row in rows)
+    assert any(row.province == "Sóc Trăng" and row.prize == "Giải bảy" and row.numbers == ("036",) for row in rows)
+
+
+def test_north_station_is_resolved_from_draw_weekday():
+    rows = parse_html(MB_FIXTURE, "mien-bac", date(2026, 9, 16))
+    assert rows
+    assert {row.province for row in rows} == {"Bắc Ninh"}
