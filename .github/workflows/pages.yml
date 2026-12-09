@@ -69,8 +69,9 @@ jobs:
             html="$(curl -fsSL "https://duykhanhrungnhum-debug.github.io/X-s-88/?v=${GITHUB_SHA}" || true)"
             if printf '%s' "$html" | grep -q "supabase.co/rest/v1" \
               && printf '%s' "$html" | grep -q 'data-ad-slot="right-top-300x250"' \
-              && printf '%s' "$html" | grep -q 'renderResults(draws)'; then
-              echo "Pages OK: compact results + advertising rails are live"
+              && printf '%s' "$html" | grep -q 'renderResults(draws,selected)' \
+      && printf '%s' "$html" | grep -q 'id="draw-schedule"'; then
+              echo "Pages OK: scheduled station columns + verified results + advertising rails are live"
               exit 0
             fi
             sleep 5
