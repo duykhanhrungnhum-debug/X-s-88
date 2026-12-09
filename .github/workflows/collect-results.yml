@@ -24,11 +24,12 @@ on:
         default: ""
         type: string
   schedule:
-    # GitHub cron is UTC. 09:00–13:55 UTC = 16:00–20:55 Vietnam time.
-    # Explicit minute entries preserve a five-minute cadence and make the
-    # 16:00 Vietnam kickoff unambiguous. Each invocation is a single short poll.
-    - cron: "0 9-13 * * *"
-    - cron: "5,10,15,20,25,30,35,40,45,50,55 9-13 * * *"
+    # GitHub cron is UTC. 09:00 UTC = 16:00 Vietnam time.
+    # Start at 16:00, with a one-minute backup kickoff, then poll every five
+    # minutes offset from the busiest :00/:05 boundaries. 13:56 UTC is 20:56 VN,
+    # still inside the collector's 16:00–21:00 local live window.
+    - cron: "0 9 * * *"
+    - cron: "1,6,11,16,21,26,31,36,41,46,51,56 9-13 * * *"
 
 permissions:
   contents: read
