@@ -44,7 +44,7 @@ def test_homepage_has_search_and_accessibility_basics():
     }
     assert expected_slots <= slots
     assert len(slots) >= 11
-    assert "renderResults(draws)" in html
+    assert "renderResults(draws,selected)" in html
 
 
 def test_structured_data_is_valid_json():
@@ -86,3 +86,33 @@ def test_inline_frontend_javascript_syntax():
         path = f.name
     result = subprocess.run([node, "--check", path], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
+
+
+def test_homepage_shows_weekly_stations_without_result_rows():
+    html = (WEB / "index.html").read_text(encoding="utf-8")
+    soup = BeautifulSoup(html, "html.parser")
+
+    schedule_node = soup.find("script", attrs={"id": "draw-schedule", "type": "application/json"})
+    assert schedule_node is not None
+    schedule = json.loads(schedule_node.string)
+    assert set(schedule) == {"0", "1", "2", "3", "4", "5", "6"}
+
+    # Wednesday, 09/12/2026: the stations visible in the supplied screenshots.
+    wednesday = schedule["3"]
+    assert [item[1] for item in wednesday["south"]] == ["Đồng Nai", "Cần Thơ", "Sóc Trăng"]
+    assert [item[1] for item in wednesday["central"]] == ["Đà Nẵng", "Khánh Hòa"]
+    assert [item[1] for item in wednesday["north"]] == ["Bắc Ninh"]
+
+    script = "\\n".join(
+        node.get_text()
+        for node in soup.find_all("script")
+        if node.get("type") != "application/ld+json"
+        and node.get("type") != "application/json"
+        and not node.get("src")
+    )
+    assert "buildDisplayColumns(draws,selected,region)" in script
+    assert "Chờ quay" in script
+    assert "Chưa có số xác thực" in script
+    assert 'id="validationBadge"' in html
+    assert 'id="validationBadge"' in str(soup)
+    assert "✓ ĐÃ XÁC THỰC" not in html
