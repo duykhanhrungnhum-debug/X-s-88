@@ -24,6 +24,15 @@ SOURCE_REGION_NAMES = {
 }
 
 EXPECTED_PROVINCES_BY_WEEKDAY = {
+    "mien-bac": {
+        0: {"Hà Nội"},
+        1: {"Quảng Ninh"},
+        2: {"Bắc Ninh"},
+        3: {"Hà Nội"},
+        4: {"Hải Phòng"},
+        5: {"Nam Định"},
+        6: {"Thái Bình"},
+    },
     "mien-nam": {
         0: {"TP. HCM", "Đồng Tháp", "Cà Mau"},
         1: {"Bến Tre", "Vũng Tàu", "Bạc Liêu"},
@@ -80,9 +89,9 @@ def build_region_url(region: str, target_date: date) -> str:
     """Build the verified region-specific Minh Ngoc daily result URL."""
     if region not in SOURCE_REGION_NAMES:
         raise ValueError(f"Unsupported region: {region}")
-    return (
-        f"https://www.minhngoc.net.vn/ket-qua-xo-so/{region}/{target_date:%d-%m-%Y}.html"
-    )
+    # Use Minh Ngoc's live, region-specific feed. The dated archive pages can
+    # lag behind the live broadcast and still show yesterday's draw.
+    return f"https://www.minhngoc.net/xo-so-truc-tiep/{region}.html"
 
 
 def fetch_html(
@@ -112,14 +121,18 @@ def extract_region_result_date(html: bytes | str, region: str) -> date | None:
     soup = BeautifulSoup(html, "html.parser")
     text = " ".join(soup.get_text(" ", strip=True).split())
     region_name = SOURCE_REGION_NAMES[region]
+    # Live pages include a page-date heading without a separator, followed by
+    # the actual result-table heading with " - DD/MM/YYYY". Match the latter
+    # so yesterday's retained table is never mistaken for today's draw.
     pattern = re.compile(
-        rf"KẾT QUẢ\s+XỔ\s+SỐ\s+Miền\s+{re.escape(region_name)}\s*-\s*(\d{{2}}/\d{{2}}/\d{{4}})",
+        rf"(?:TRỰC TIẾP|KẾT QUẢ)\\s+XỔ\\s+SỐ\\s+Miền\\s+{re.escape(region_name)}"
+        rf"\\s*-\\s*(\\d{{2}}/\\d{{2}}/\\d{{4}})",
         re.IGNORECASE,
     )
-    match = pattern.search(text)
-    if not match:
+    matches = pattern.findall(text)
+    if not matches:
         return None
-    return datetime.strptime(match.group(1), "%d/%m/%Y").date()
+    return datetime.strptime(matches[-1], "%d/%m/%Y").date()
 
 
 def _cell_numbers(cell: Tag) -> list[str]:
@@ -134,7 +147,10 @@ def _cell_numbers(cell: Tag) -> list[str]:
     return values
 
 
-def parse_mien_bac(html: bytes | str) -> list[PrizeRow]:
+def parse_mien_bac(
+    html: bytes | str,
+    target_date: date | None = None,
+) -> list[PrizeRow]:
     soup = BeautifulSoup(html, "html.parser")
     table = soup.find("table", class_="bkqmienbac")
     if not isinstance(table, Tag):
@@ -163,7 +179,12 @@ def parse_mien_bac(html: bytes | str) -> list[PrizeRow]:
             continue
         numbers = _cell_numbers(number_cell)
         if numbers and prize_name not in seen:
-            rows.append(PrizeRow("Hà Nội", "mien-bac", prize_name, tuple(numbers)))
+            province = (
+                next(iter(EXPECTED_PROVINCES_BY_WEEKDAY["mien-bac"][target_date.weekday()]))
+                if target_date is not None
+                else "Hà Nội"
+            )
+            rows.append(PrizeRow(province, "mien-bac", prize_name, tuple(numbers)))
             seen.add(prize_name)
     return rows
 
@@ -241,7 +262,7 @@ def parse_html(
     target_date: date | None = None,
 ) -> list[PrizeRow]:
     if region == "mien-bac":
-        return parse_mien_bac(html)
+        return parse_mien_bac(html, target_date)
     if region in {"mien-nam", "mien-trung"}:
         rows = parse_mien_nam_trung(html, region)
         if target_date is None:
