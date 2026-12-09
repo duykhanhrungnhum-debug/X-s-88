@@ -216,6 +216,33 @@ class SupabaseStore:
             json=rows,
             prefer="resolution=merge-duplicates,return=minimal",
         )
+
+        # Verify the persisted values rather than assuming an HTTP 200 means
+        # every prize row was merged exactly as requested.
+        persisted_rows = self._request(
+            "GET",
+            "lottery_results",
+            params={
+                "select": "prize_code,numbers",
+                "draw_id": f"eq.{draw_id}",
+                "order": "display_order.asc",
+            },
+        )
+        persisted = {
+            str(row["prize_code"]): row.get("numbers")
+            for row in persisted_rows
+        }
+        mismatches = [
+            f"{row['prize_code']}: expected {row['numbers']!r}, "
+            f"stored {persisted.get(str(row['prize_code']))!r}"
+            for row in rows
+            if persisted.get(str(row["prize_code"])) != row["numbers"]
+        ]
+        if mismatches:
+            raise RuntimeError(
+                "Supabase result read-back verification failed: " + "; ".join(mismatches)
+            )
+
         self._request(
             "POST",
             "validation_events",
