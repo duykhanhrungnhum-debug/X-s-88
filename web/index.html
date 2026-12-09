@@ -487,7 +487,8 @@ function renderResults(draws,selected){
     const href=code?'./tinh/'+encodeURIComponent(code)+'/':'#';
     const src=draw?safeSource(draw.source_url):'';
     const source=src?'<a class="source-mini" href="'+esc(src)+'" target="_blank" rel="noopener noreferrer">Nguồn ↗</a>':'';
-    const nameLink=code?'<a href="'+href+'">'+esc(station.name)+'</a>':esc(station.name);
+    const hasProvincePage=!!code&&(region!=='north'||stationSlug(code)==='ha-noi');
+    const nameLink=hasProvincePage?'<a href="'+href+'">'+esc(station.name)+'</a>':esc(station.name);
     return '<th class="province-col" scope="col">'+nameLink+source+'</th>';
   }).join('');
   const maps=columnsData.map(({draw})=>draw?resultMap(draw):{});
