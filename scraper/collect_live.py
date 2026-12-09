@@ -1,6 +1,7 @@
 """Collect a region from Minh Ngoc, falling back to its live XSMN.mobi page."""
 from __future__ import annotations
 
+import json
 import re
 import unicodedata
 from datetime import date, datetime, timezone
@@ -67,12 +68,22 @@ def _publish_provinces(
             fetched_at=fetched_at,
         )
         validated = validate_result(result)
+        print(
+            "SOURCE_RESULT_SNAPSHOT "
+            f"date={target_date.isoformat()} region={db_region} province={province} "
+            f"source={source_url} prizes={json.dumps(prizes, ensure_ascii=False, sort_keys=True)}"
+        )
         draw_id = publish_validated_result(
             store,
             validated,
             province_code=province_code(province),
             region=db_region,
             source_fetch_id=source_fetch_id,
+        )
+        print(
+            "SUPABASE_WRITE_VERIFIED "
+            f"date={target_date.isoformat()} region={db_region} province={province} "
+            f"draw_id={draw_id} prizes={len(prizes)}"
         )
         published.append(draw_id)
     return published
