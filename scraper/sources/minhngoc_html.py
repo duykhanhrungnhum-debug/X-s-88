@@ -125,8 +125,8 @@ def extract_region_result_date(html: bytes | str, region: str) -> date | None:
     # the actual result-table heading with " - DD/MM/YYYY". Match the latter
     # so yesterday's retained table is never mistaken for today's draw.
     pattern = re.compile(
-        rf"(?:TRỰC TIẾP|KẾT QUẢ)\\s+XỔ\\s+SỐ\\s+Miền\\s+{re.escape(region_name)}"
-        rf"\\s*-\\s*(\\d{{2}}/\\d{{2}}/\\d{{4}})",
+        rf"(?:TRỰC TIẾP|KẾT QUẢ)\s+XỔ\s+SỐ\s+Miền\s+{re.escape(region_name)}"
+        rf"\s*-\s*(\d{{2}}/\d{{2}}/\d{{4}})",
         re.IGNORECASE,
     )
     matches = pattern.findall(text)
