@@ -1,11 +1,6 @@
 name: Collect Xoso88 results
 
 on:
-  push:
-    paths:
-      - ".github/workflows/collect-results.yml"
-      - "scraper/**"
-      - "requirements.txt"
   workflow_dispatch:
     inputs:
       region:
@@ -34,112 +29,52 @@ on:
 
 permissions:
   contents: read
-  actions: write
 
 concurrency:
-  group: xoso88-live-collector-onepass-${{ github.ref }}
+  group: xoso88-single-edge-collector
   cancel-in-progress: false
 
 jobs:
   collect:
-    if: ${{ github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: pip install -r requirements.txt
-
-      - name: Cancel stale legacy collector runs
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
-          CURRENT_RUN_ID: ${{ github.run_id }}
-        run: |
-          python - <<'PY'
-          import os
-          from datetime import datetime, timedelta, timezone
-          import requests
-
-          repo = os.environ["REPOSITORY"]
-          token = os.environ["GH_TOKEN"]
-          current_run = int(os.environ["CURRENT_RUN_ID"])
-          workflow_id = 359239097
-          headers = {
-              "Authorization": f"Bearer {token}",
-              "Accept": "application/vnd.github+json",
-              "X-GitHub-Api-Version": "2022-11-28",
-          }
-          url = f"https://api.github.com/repos/{repo}/actions/workflows/{workflow_id}/runs"
-          response = requests.get(
-              url,
-              params={"per_page": 100, "status": "in_progress"},
-              headers=headers,
-              timeout=20,
-          )
-          response.raise_for_status()
-          cutoff = datetime.now(timezone.utc) - timedelta(minutes=10)
-          for run in response.json().get("workflow_runs", []):
-              run_id = int(run["id"])
-              if run_id == current_run:
-                  continue
-              created = datetime.fromisoformat(run["created_at"].replace("Z", "+00:00"))
-              if created >= cutoff:
-                  continue
-              cancel_url = f"https://api.github.com/repos/{repo}/actions/runs/{run_id}/cancel"
-              result = requests.post(cancel_url, headers=headers, timeout=20)
-              if result.status_code in (202, 409):
-                  print(f"STALE_RUN_CANCEL_REQUESTED run_id={run_id} created_at={run['created_at']}")
-              else:
-                  result.raise_for_status()
-          PY
-
-      - name: Validate Supabase connection
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-        run: |
-          set -euo pipefail
-          python - <<'PY'
-          import os
-          import requests
-          from urllib.parse import urlsplit
-          key = os.environ["SUPABASE_SERVICE_ROLE_KEY"].strip()
-          parsed = urlsplit(os.environ["SUPABASE_URL"].strip())
-          assert key, "SUPABASE_SERVICE_ROLE_KEY is empty"
-          assert parsed.scheme == "https" and parsed.netloc == "mwdlwvychuolybbfvyem.supabase.co"
-          assert parsed.path.rstrip("/") in ("", "/rest/v1")
-          response = requests.get(
-              f"https://{parsed.netloc}/rest/v1/source_fetches?select=id&limit=1",
-              headers={"apikey": key, "Accept": "application/json"},
-              timeout=15,
-          )
-          print(f"Supabase REST probe HTTP status={response.status_code}")
-          response.raise_for_status()
-          PY
-
-      - name: Run one ordered live poll
+      - name: Call the single Supabase collector
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           REGION: ${{ inputs.region || 'all' }}
-          TARGET_DATE: ${{ inputs.date }}
+          TARGET_DATE: ${{ inputs.date || '' }}
         run: |
-          set -euo pipefail
+          python - <<'PY'
+          import json
+          import os
+          import sys
+          import urllib.request
 
-          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "$REGION" != "all" ]; then
-            if [ -n "$TARGET_DATE" ]; then
-              python -m scraper.collect_live --region "$REGION" --date "$TARGET_DATE"
-            else
-              python -m scraper.collect_live --region "$REGION"
-            fi
-            exit 0
-          fi
+          base = os.environ["SUPABASE_URL"].rstrip("/")
+          key = os.environ["SUPABASE_SERVICE_ROLE_KEY"].strip()
+          if not base or not key:
+              raise SystemExit("Missing existing Supabase workflow secrets")
 
-          if [ -n "$TARGET_DATE" ]; then
-            python -m scraper.daily_live --once --date "$TARGET_DATE"
-          else
-            python -m scraper.daily_live --once
-          fi
+          payload = {"region": os.environ.get("REGION") or "all"}
+          target_date = os.environ.get("TARGET_DATE", "").strip()
+          if target_date:
+              payload["date"] = target_date
+
+          request = urllib.request.Request(
+              base + "/functions/v1/xoso88-collector",
+              data=json.dumps(payload).encode("utf-8"),
+              headers={
+                  "Content-Type": "application/json",
+                  "apikey": key,
+                  "Authorization": "Bearer " + key,
+              },
+              method="POST",
+          )
+          with urllib.request.urlopen(request, timeout=180) as response:
+              result = json.loads(response.read().decode("utf-8"))
+              print(json.dumps(result, ensure_ascii=False))
+              if not result.get("ok"):
+                  raise SystemExit("Xoso88 collector returned a non-success response")
+          PY
