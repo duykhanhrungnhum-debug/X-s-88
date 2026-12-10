@@ -487,20 +487,26 @@ function fmtTimeVN(value){
     timeZone:'Asia/Ho_Chi_Minh',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'
   });
 }
-function countPublishedPrizes(draw){
+function prizesForRegion(regionKey){
+  return regionKey==='north'?prizeOrder.slice(1):prizeOrder;
+}
+function countPublishedPrizes(draw,regionKey){
+  const expected=new Set(prizesForRegion(regionKey));
   return (draw?.results||[]).filter(r=>
-    Array.isArray(r.numbers)&&r.numbers.some(v=>String(v).trim()!=='')
+    expected.has(r.prize_name)&&Array.isArray(r.numbers)&&r.numbers.some(v=>String(v).trim()!=='')
   ).length;
 }
-function drawProgress(draw){
-  return countPublishedPrizes(draw)+'/'+prizeOrder.length+' giải • DB '+fmtTimeVN(draw.published_at||draw.fetched_at);
+function drawProgress(draw,regionKey){
+  const total=prizesForRegion(regionKey).length;
+  return countPublishedPrizes(draw,regionKey)+'/'+total+' giải • DB '+fmtTimeVN(draw.published_at||draw.fetched_at);
 }
 function progressSummary(draws,selected,regionKey){
   const columns=buildDisplayColumns(draws,selected,regionKey);
-  const counts=columns.map(({draw})=>draw?countPublishedPrizes(draw):0);
+  const prizeCount=prizesForRegion(regionKey).length;
+  const counts=columns.map(({draw})=>draw?countPublishedPrizes(draw,regionKey):0);
   const active=counts.filter(n=>n>0).length;
   const published=counts.reduce((sum,n)=>sum+n,0);
-  return active+'/'+columns.length+' đài • '+published+'/'+(columns.length*prizeOrder.length)+' giải có số';
+  return active+'/'+columns.length+' đài • '+published+'/'+(columns.length*prizeCount)+' giải có số';
 }
 function dataTimeRange(draws){
   const times=draws.map(d=>Date.parse(d.published_at||d.fetched_at)).filter(Number.isFinite);
@@ -515,13 +521,13 @@ function renderResults(draws,selected){
     const href=code?'./tinh/'+encodeURIComponent(code)+'/':'#';
     const src=draw?safeSource(draw.source_url):'';
     const source=src?'<a class="source-mini" href="'+esc(src)+'" target="_blank" rel="noopener noreferrer">Nguồn ↗</a>':'';
-    const meta=draw?'<span class="station-meta">'+esc(drawProgress(draw))+'</span>':'<span class="station-meta">Chưa có dữ liệu nguồn</span>';
+    const meta=draw?'<span class="station-meta">'+esc(drawProgress(draw,region))+'</span>':'<span class="station-meta">Chưa có dữ liệu nguồn</span>';
     const hasProvincePage=!!code&&(region!=='north'||stationSlug(code)==='ha-noi');
     const nameLink=hasProvincePage?'<a href="'+href+'">'+esc(station.name)+'</a>':esc(station.name);
     return '<th class="province-col" scope="col">'+nameLink+source+meta+'</th>';
   }).join('');
   const maps=columnsData.map(({draw})=>draw?resultMap(draw):{});
-  const body=prizeOrder.map(prize=>{
+  const body=prizesForRegion(region).map(prize=>{
     const cells=maps.map(map=>{
       const r=map[prize];
       const numbers=r&&Array.isArray(r.numbers)?r.numbers.filter(v=>String(v).trim()!==''):[];
@@ -596,10 +602,12 @@ async function refresh(){
     if(generation!==refreshGeneration)return;
     resultsEl.innerHTML=renderResults(draws,selected);
     const displayColumns=buildDisplayColumns(draws,selected,requestedRegion);
-    const readyCount=displayColumns.filter(item=>item.draw).length;
+    const completeCount=displayColumns.filter(item=>
+      item.draw&&countPublishedPrizes(item.draw,requestedRegion)===prizesForRegion(requestedRegion).length
+    ).length;
     const badge=document.getElementById('validationBadge');
     badge.textContent=progressSummary(draws,selected,requestedRegion);
-    badge.classList.toggle('pending',readyCount<displayColumns.length);
+    badge.classList.toggle('pending',completeCount<displayColumns.length);
     hasLoadedResults=true;
     statusEl.textContent='API đọc lúc '+fmtTimeVN(new Date().toISOString())+' • DB ghi nhận '+dataTimeRange(draws)+' • API tự tải 15 giây';
     await loadRecentDates();
