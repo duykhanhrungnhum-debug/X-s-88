@@ -25,12 +25,15 @@ const PRIZE_CLASSES: Array<[string, string]> = [
   ["giai5", "Giải năm"], ["giai4", "Giải tư"], ["giai3", "Giải ba"],
   ["giai2", "Giải nhì"], ["giai1", "Giải nhất"], ["giaidb", "Giải Đặc Biệt"],
 ];
-const NORTH_ROWS: Array<[string, string, string]> = [
-  ["giai8l", "giai8", "Giải tám"], ["giai7l", "giai7", "Giải bảy"],
-  ["giai6l", "giai6", "Giải sáu"], ["giai5l", "giai5", "Giải năm"],
-  ["giai4l", "giai4", "Giải tư"], ["giai3l", "giai3", "Giải ba"],
-  ["giai2l", "giai2", "Giải nhì"], ["giai1l", "giai1", "Giải nhất"],
-  ["giaidbl", "giaidb", "Giải Đặc Biệt"],
+const NORTH_ROWS: Array<[string, string, string, number, string[]]> = [
+  ["giai7l", "giai7", "Giải bảy", 2, ["giai bay", "g7"]],
+  ["giai6l", "giai6", "Giải sáu", 3, ["giai sau", "g6"]],
+  ["giai5l", "giai5", "Giải năm", 4, ["giai nam", "g5"]],
+  ["giai4l", "giai4", "Giải tư", 4, ["giai tu", "g4"]],
+  ["giai3l", "giai3", "Giải ba", 5, ["giai ba", "g3"]],
+  ["giai2l", "giai2", "Giải nhì", 5, ["giai nhi", "g2"]],
+  ["giai1l", "giai1", "Giải nhất", 5, ["giai nhat", "g1"]],
+  ["giaidbl", "giaidb", "Giải Đặc Biệt", 5, ["db", "giai db", "dac biet", "giai dac biet"]],
 ];
 const SCHEDULE: Record<Region, Record<number, string[]>> = {
   "mien-nam": {
@@ -100,6 +103,29 @@ function numberText($: ReturnType<typeof load>, cell: any): string[] {
   }
   return values;
 }
+function fixedLengthNumbers($: ReturnType<typeof load>, cell: any, numberLength: number): string[] {
+  if (!cell || !cell.length) return [];
+  const fromContainers: string[] = [];
+  $(cell).children("div").each((_, node) => {
+    const digits = $(node).text().replace(/\D/g, "");
+    if (digits.length >= numberLength && digits.length % numberLength === 0) {
+      for (let i = 0; i < digits.length; i += numberLength) {
+        fromContainers.push(digits.slice(i, i + numberLength));
+      }
+    }
+  });
+  if (fromContainers.length) return fromContainers;
+
+  // Animated result digits can be separate nested spans. Read the complete
+  // cell text, then split only into the official fixed-length XSMB numbers.
+  const digits = $(cell).text().replace(/\D/g, "");
+  if (digits.length < numberLength || digits.length % numberLength !== 0) return [];
+  const values: string[] = [];
+  for (let i = 0; i < digits.length; i += numberLength) {
+    values.push(digits.slice(i, i + numberLength));
+  }
+  return values;
+}
 function regionDate(html: string, region: Region): string | null {
   const $ = load(html);
   const text = $("body").text().replace(/\s+/g, " ");
@@ -118,16 +144,70 @@ function parseMinhNgoc(html: string, region: Region, date: string): ProvinceResu
   const out: ProvinceResults = {};
   if (region === "mien-bac") {
     const outer = $("table.bkqmienbac").first();
-    const inner = outer.find("table.bkqtinhmienbac").first();
-    if (!outer.length || !inner.length) return out;
+    const legacyInner = $("table.bkqtinhmienbac").first();
+    // The live page may keep the outer result block while changing/removing
+    // the old inner-table class. Parse prize rows inside the result block itself.
+    const scope = outer.length ? outer : legacyInner;
     const province = stationsFor(region, date)[0];
-    for (const [labelClass, valueClass, prize] of NORTH_ROWS) {
-      const label = inner.find("td." + labelClass).first();
-      const cell = inner.find("td." + valueClass).first();
+    if (!scope.length || !province) return out;
+
+    const prizes: PrizeMap = {};
+    scope.find("tr").each((_, row) => {
+      const cells = $(row).children("td,th").toArray();
+      if (cells.length < 2) return;
+
+      let definition: typeof NORTH_ROWS[number] | undefined;
+      let labelIndex = -1;
+      for (let index = 0; index < cells.length; index++) {
+        const cell = $(cells[index]);
+        const classes = String(cell.attr("class") ?? "").split(/\s+/);
+        const label = normalizeText(cell.text());
+        const found = NORTH_ROWS.find(([labelClass, , , , aliases]) =>
+          classes.includes(labelClass) || aliases.includes(label)
+        );
+        if (found) {
+          definition = found;
+          labelIndex = index;
+          break;
+        }
+      }
+      if (!definition) return;
+
+      let numbers: string[] = [];
+      const classCell = $(row).find("td." + definition[1]).first();
+      if (classCell.length) {
+        numbers = fixedLengthNumbers($, classCell, definition[3]);
+      }
+      if (!numbers.length) {
+        for (let index = labelIndex + 1; index < cells.length; index++) {
+          const candidate = fixedLengthNumbers($, $(cells[index]), definition[3]);
+          if (candidate.length) {
+            numbers = candidate;
+            break;
+          }
+        }
+      }
+      if (!numbers.length) {
+        const fallbackCell = scope.find("td." + definition[1]).first();
+        if (fallbackCell.length) {
+          numbers = fixedLengthNumbers($, fallbackCell, definition[3]);
+        }
+      }
+      if (numbers.length) prizes[definition[2]] = numbers;
+    });
+
+    // Keep compatibility with layouts whose prize label and value cells are
+    // not siblings in the same <tr>, while still scoping reads to this draw.
+    for (const [labelClass, valueClass, prize, numberLength] of NORTH_ROWS) {
+      if (prizes[prize]?.length) continue;
+      const label = scope.find("td." + labelClass).first();
+      const cell = scope.find("td." + valueClass).first();
       if (!label.length || !cell.length) continue;
-      const numbers = numberText($, cell);
-      if (numbers.length) (out[province] ??= {})[prize] = numbers;
+      const numbers = fixedLengthNumbers($, cell, numberLength);
+      if (numbers.length) prizes[prize] = numbers;
     }
+
+    if (Object.keys(prizes).length) out[province] = prizes;
     return out;
   }
 
