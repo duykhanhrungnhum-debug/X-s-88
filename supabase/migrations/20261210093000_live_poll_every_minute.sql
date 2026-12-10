@@ -1,5 +1,5 @@
 -- Xoso88 live polling: every minute during the draw window (16:00-20:59 Asia/Ho_Chi_Minh).
--- The single collector is protected by claim_xoso88_collector's 55-second minimum interval
+-- The single collector is protected by claim_xoso88_collector's 35-second minimum interval
 -- and a 180-second lease in the deployed xoso88-collector Edge Function.
 do $$
 declare
