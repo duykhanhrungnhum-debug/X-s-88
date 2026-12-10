@@ -332,3 +332,20 @@ def test_cell_numbers_join_nested_digit_spans_and_preserve_leading_zeroes():
     assert ("Giải tám", ("04",)) in values
     assert ("Giải bảy", ("036",)) in values
     assert ("Giải sáu", ("4292", "5887", "5200")) in values
+
+
+
+def test_mien_bac_parser_publishes_partial_live_prizes_without_waiting_for_all_groups():
+    partial = """
+    <div>TRỰC TIẾP XỔ SỐ Miền Bắc - 10/12/2026</div>
+    <table class="bkqmienbac"><tr><td><table>
+      <tr><td class="giai7l">Giải bảy</td><td class="giai7"><div>78</div><div>58</div></td></tr>
+      <tr><td class="giai6l">Giải sáu</td><td class="giai6"><div><span>8</span><span>5</span><span>6</span></div></td></tr>
+    </table></td></tr></table>
+    """
+    rows = parse_html(partial, "mien-bac", date(2026, 12, 10))
+    values = {row.prize: row.numbers for row in rows}
+    assert values == {
+        "Giải bảy": ("78", "58"),
+        "Giải sáu": ("856",),
+    }
