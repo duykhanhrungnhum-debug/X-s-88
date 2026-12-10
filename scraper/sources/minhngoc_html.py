@@ -168,46 +168,116 @@ def _cell_numbers(cell: Tag) -> list[str]:
     return values
 
 
+def _fixed_length_numbers(cell: Tag, number_length: int) -> list[str]:
+    """Extract complete fixed-width Northern results, including animated digit spans."""
+    containers = cell.find_all("div", recursive=False)
+    values: list[str] = []
+    for node in containers:
+        digits = re.sub(r"\D", "", node.get_text("", strip=True))
+        if len(digits) >= number_length and len(digits) % number_length == 0:
+            values.extend(
+                normalize_number(digits[i:i + number_length])
+                for i in range(0, len(digits), number_length)
+            )
+    if values:
+        return values
+
+    # Some live versions split one number into several nested spans without
+    # whitespace. Join the cell text and split only at the official digit width.
+    digits = re.sub(r"\D", "", cell.get_text("", strip=True))
+    if len(digits) < number_length or len(digits) % number_length:
+        return []
+    return [
+        normalize_number(digits[i:i + number_length])
+        for i in range(0, len(digits), number_length)
+    ]
+
+
 def parse_mien_bac(
     html: bytes | str,
     target_date: date | None = None,
 ) -> list[PrizeRow]:
     soup = BeautifulSoup(html, "html.parser")
-    table = soup.find("table", class_="bkqmienbac")
-    if not isinstance(table, Tag):
-        return []
-    inner = table.find("table", class_="bkqtinhmienbac")
-    if not isinstance(inner, Tag):
+    outer = soup.find("table", class_="bkqmienbac")
+    legacy_inner = soup.find("table", class_="bkqtinhmienbac")
+    scope = outer if isinstance(outer, Tag) else legacy_inner
+    if not isinstance(scope, Tag):
         return []
 
+    # Northern lottery has eight prize groups: G7 through G1 and the special
+    # prize. Do not create a fictitious G8 row.
     mapping = (
-        ("giai8l", "giai8", "Giải tám"),
-        ("giai7l", "giai7", "Giải bảy"),
-        ("giai6l", "giai6", "Giải sáu"),
-        ("giai5l", "giai5", "Giải năm"),
-        ("giai4l", "giai4", "Giải tư"),
-        ("giai3l", "giai3", "Giải ba"),
-        ("giai2l", "giai2", "Giải nhì"),
-        ("giai1l", "giai1", "Giải nhất"),
-        ("giaidbl", "giaidb", "Giải Đặc Biệt"),
+        ("giai7l", "giai7", "Giải bảy", 2, {"giải bảy", "giai bay", "g7"}),
+        ("giai6l", "giai6", "Giải sáu", 3, {"giải sáu", "giai sau", "g6"}),
+        ("giai5l", "giai5", "Giải năm", 4, {"giải năm", "giai nam", "g5"}),
+        ("giai4l", "giai4", "Giải tư", 4, {"giải tư", "giai tu", "g4"}),
+        ("giai3l", "giai3", "Giải ba", 5, {"giải ba", "giai ba", "g3"}),
+        ("giai2l", "giai2", "Giải nhì", 5, {"giải nhì", "giai nhi", "g2"}),
+        ("giai1l", "giai1", "Giải nhất", 5, {"giải nhất", "giai nhat", "g1"}),
+        ("giaidbl", "giaidb", "Giải Đặc Biệt", 5, {
+            "giải đb", "giai db", "đb", "db", "đặc biệt", "dac biet", "giai dac biet"
+        }),
     )
-    rows: list[PrizeRow] = []
-    seen: set[str] = set()
-    for label_class, number_class, prize_name in mapping:
-        label = inner.find("td", class_=label_class)
-        number_cell = inner.find("td", class_=number_class)
-        if not isinstance(label, Tag) or not isinstance(number_cell, Tag):
+    province = (
+        next(iter(EXPECTED_PROVINCES_BY_WEEKDAY["mien-bac"][target_date.weekday()]))
+        if target_date is not None
+        else "Hà Nội"
+    )
+    parsed: dict[str, list[str]] = {}
+
+    for row in scope.find_all("tr"):
+        cells = row.find_all(["td", "th"], recursive=False)
+        if len(cells) < 2:
             continue
-        numbers = _cell_numbers(number_cell)
-        if numbers and prize_name not in seen:
-            province = (
-                next(iter(EXPECTED_PROVINCES_BY_WEEKDAY["mien-bac"][target_date.weekday()]))
-                if target_date is not None
-                else "Hà Nội"
+
+        definition = None
+        label_index = -1
+        for index, cell in enumerate(cells):
+            classes = set(cell.get("class", []))
+            label_text = re.sub(r"\s+", " ", cell.get_text(" ", strip=True)).casefold()
+            found = next(
+                (
+                    item for item in mapping
+                    if item[0] in classes or label_text in item[4]
+                ),
+                None,
             )
-            rows.append(PrizeRow(province, "mien-bac", prize_name, tuple(numbers)))
-            seen.add(prize_name)
-    return rows
+            if found:
+                definition = found
+                label_index = index
+                break
+        if not definition:
+            continue
+
+        label_class, value_class, prize_name, number_length, _aliases = definition
+        value_cell = row.find("td", class_=value_class)
+        numbers = _fixed_length_numbers(value_cell, number_length) if isinstance(value_cell, Tag) else []
+        if not numbers:
+            for candidate in cells[label_index + 1:]:
+                numbers = _fixed_length_numbers(candidate, number_length)
+                if numbers:
+                    break
+        if numbers:
+            parsed[prize_name] = numbers
+
+    # Fallback for legacy pages where label and value cells are not siblings.
+    for label_class, value_class, prize_name, number_length, _aliases in mapping:
+        if parsed.get(prize_name):
+            continue
+        label = scope.find("td", class_=label_class)
+        value = scope.find("td", class_=value_class)
+        if isinstance(label, Tag) and isinstance(value, Tag):
+            numbers = _fixed_length_numbers(value, number_length)
+            if numbers:
+                parsed[prize_name] = numbers
+
+    order = [item[2] for item in mapping]
+    return [
+        PrizeRow(province, "mien-bac", prize, tuple(parsed[prize]))
+        for prize in order
+        if parsed.get(prize)
+    ]
+
 
 
 def _result_tables(soup: BeautifulSoup, region: str) -> list[Tag]:
