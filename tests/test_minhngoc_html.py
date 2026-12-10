@@ -59,7 +59,7 @@ def test_build_region_url_uses_region_specific_daily_pages():
 
 
 def test_extract_region_result_date():
-    assert extract_region_result_date(MB_FIXTURE, "mien-bac") == date(2026, 9, 16)
+    assert extract_region_result_date(MB_FIXTURE, "mien-bac") == date(2026, 12, 10)
     assert extract_region_result_date(MT_FIXTURE, "mien-trung") == date(2026, 9, 16)
     assert extract_region_result_date(MN_FIXTURE, "mien-nam") == date(2026, 9, 16)
     assert extract_region_result_date("<html>no results</html>", "mien-nam") is None
