@@ -480,7 +480,7 @@ Deno.serve(async (req: Request) => {
   if (!selectedRegions.length) return json({ ok: false, error: "invalid_region" }, 400);
 
   const { data: claimed, error: claimError } = await admin.rpc("claim_xoso88_collector", {
-    p_min_interval_seconds: 55, p_lease_seconds: 180,
+    p_min_interval_seconds: 35, p_lease_seconds: 180,
   });
   if (claimError) {
     console.error("Collector lease claim failed", claimError.message);
