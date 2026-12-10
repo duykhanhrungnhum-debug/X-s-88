@@ -119,3 +119,12 @@ def test_homepage_shows_weekly_stations_without_result_rows():
     assert 'id="validationBadge"' in html
     assert 'id="validationBadge"' in str(soup)
     assert "✓ ĐÃ XÁC THỰC" not in html
+
+
+
+def test_northern_results_use_eight_prize_groups_and_require_full_draw_completion():
+    html = (WEB / "index.html").read_text(encoding="utf-8")
+    assert "function prizesForRegion(regionKey)" in html
+    assert "regionKey==='north'?prizeOrder.slice(1):prizeOrder" in html
+    assert "countPublishedPrizes(item.draw,requestedRegion)===prizesForRegion(requestedRegion).length" in html
+    assert "const body=prizesForRegion(region).map(prize=>" in html
