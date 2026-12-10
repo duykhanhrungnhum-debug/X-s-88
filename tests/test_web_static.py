@@ -45,7 +45,7 @@ def test_homepage_has_search_and_accessibility_basics():
     assert expected_slots <= slots
     assert len(slots) >= 11
     assert "renderResults(draws,selected)" in html
-    assert "function drawProgress(draw)" in html
+    assert "function drawProgress(draw,regionKey)" in html
     assert "DB ghi nhận" in html
     assert "giải có số" in html
 
