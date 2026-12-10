@@ -11,18 +11,18 @@ from scraper.sources.minhngoc_html import (
 
 
 MB_FIXTURE = """
-<div>KẾT QUẢ XỔ SỐ Miền Bắc - 16/09/2026</div>
-<table class="bkqmienbac"><tr><td><table class="bkqtinhmienbac">
-<tr><td class="giai1l">Giải nhất</td><td class="giai1"><div>12345</div></td></tr>
-<tr><td class="giai2l">Giải nhì</td><td class="giai2"><div>01234</div><div>56789</div></td></tr>
-<tr><td class="giai3l">Giải ba</td><td class="giai3"><div>12345</div><div>23456</div></td></tr>
-<tr><td class="giai4l">Giải tư</td><td class="giai4"><div>1234</div></td></tr>
-<tr><td class="giai5l">Giải năm</td><td class="giai5"><div>1234</div></td></tr>
-<tr><td class="giai6l">Giải sáu</td><td class="giai6"><div>123</div></td></tr>
-<tr><td class="giai7l">Giải bảy</td><td class="giai7"><div>12</div></td></tr>
-<tr><td class="giai8l">Giải tám</td><td class="giai8"><div>99</div></td></tr>
-<tr><td class="giaidbl">Giải ĐB</td><td class="giaidb"><div>12345</div></td></tr>
+<div>TRỰC TIẾP XỔ SỐ Miền Bắc - 10/12/2026</div>
+<table class="bkqmienbac"><tr><td><table class="current-north-results">
+<tr><td class="giaidbl">Giải ĐB</td><td class="giaidb"><div><span>0</span><span>6</span><span>3</span><span>9</span><span>7</span></div></td></tr>
+<tr><td class="giai1l">Giải nhất</td><td class="giai1"><div>47105</div></td></tr>
+<tr><td class="giai2l">Giải nhì</td><td class="giai2"><div>67342</div><div>02504</div></td></tr>
+<tr><td class="giai3l">Giải ba</td><td class="giai3"><div>10418</div><div>72338</div><div>69055</div><div>83861</div><div>00663</div><div>11600</div></td></tr>
+<tr><td class="giai4l">Giải tư</td><td class="giai4"><div>1152</div><div>2481</div><div>6830</div><div>0170</div></td></tr>
+<tr><td class="giai5l">Giải năm</td><td class="giai5"><div>8421</div><div>1571</div><div>0433</div><div>4055</div><div>2680</div><div>4916</div></td></tr>
+<tr><td class="giai6l">Giải sáu</td><td class="giai6"><div>856</div><div>232</div><div>124</div></td></tr>
+<tr><td class="giai7l">Giải bảy</td><td class="giai7"><div>78</div><div>58</div><div>24</div><div>75</div></td></tr>
 </table></td></tr></table>
+<aside><table class="rightcl"><tr><td class="giaidbl">Giải ĐB</td><td class="giaidb"><div>99999</div></td></tr></table></aside>
 """
 
 MN_FIXTURE = """
@@ -65,19 +65,20 @@ def test_extract_region_result_date():
     assert extract_region_result_date("<html>no results</html>", "mien-nam") is None
 
 
-def test_parse_mien_bac_preserves_leading_zeroes():
-    rows = parse_html(MB_FIXTURE, "mien-bac")
-    assert any(row.prize == "Giải nhì" and row.numbers == ("01234", "56789") for row in rows)
-    assert any(row.prize == "Giải tám" and row.numbers == ("99",) for row in rows)
-    assert any(row.prize == "Giải Đặc Biệt" and row.numbers == ("12345",) for row in rows)
+def test_parse_mien_bac_preserves_leading_zeroes_and_joins_animated_digits():
+    rows = parse_html(MB_FIXTURE, "mien-bac", date(2026, 12, 10))
+    assert any(row.prize == "Giải nhì" and row.numbers == ("67342", "02504") for row in rows)
+    assert any(row.prize == "Giải bảy" and row.numbers == ("78", "58", "24", "75") for row in rows)
+    assert any(row.prize == "Giải Đặc Biệt" and row.numbers == ("06397",) for row in rows)
 
 
-def test_parse_mien_bac_maps_all_prizes():
-    rows = parse_html(MB_FIXTURE, "mien-bac")
+def test_parse_mien_bac_maps_the_eight_official_prize_groups_without_legacy_inner_table():
+    rows = parse_html(MB_FIXTURE, "mien-bac", date(2026, 12, 10))
     assert [row.prize for row in rows] == [
-        "Giải tám", "Giải bảy", "Giải sáu", "Giải năm", "Giải tư",
+        "Giải bảy", "Giải sáu", "Giải năm", "Giải tư",
         "Giải ba", "Giải nhì", "Giải nhất", "Giải Đặc Biệt",
     ]
+    assert {row.province for row in rows} == {"Hà Nội"}
 
 
 def test_parse_mien_nam_extracts_province_and_numbers():
